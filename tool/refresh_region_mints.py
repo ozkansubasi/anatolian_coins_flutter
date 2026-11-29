@@ -18,7 +18,10 @@ API = "https://www.numistr.org/api/index.php/v1/variants/facets?"
 PATH = "lib/src/core/region_data.dart"
 
 src = open(PATH, encoding="utf-8").read()
-regions = re.findall(r"^    '([a-z-]+-coins)': '", src.split("regionNames = {", 1)[1].split("};", 1)[0], re.M)
+# 29 Kas 2026: bölge adları l10n'a taşındı (regionNames haritası yok); bölge listesi regionCodes'tan okunur
+regions = re.findall(r"^    '([a-z-]+-coins)',", src.split("regionCodes = [", 1)[1].split("];", 1)[0], re.M)
+if len(regions) != 17:
+    raise SystemExit(f"regionCodes okunamadı ({len(regions)} bölge)")
 
 
 def facet(region: str):

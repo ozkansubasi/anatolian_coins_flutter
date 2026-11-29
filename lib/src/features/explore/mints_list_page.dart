@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -15,43 +17,72 @@ final _mintCountsProvider = FutureProvider.family<Map<String, int>, String>(
   (ref, region) => ref.read(variantsApiProvider).mintCounts(region),
 );
 
+/// Aramada canlı darphaneler: `/v1/suggest/mints` adları, gömülü listede olmayanların bölgesi ilk
+/// sikkesinden. Gömülü liste (RegionData.mints) 21 Eylül'de üretildi; katalog girişiyle gelen yeni
+/// darphaneler (Perge, Eriza, Pimolisa…) aramada da çıksın (BACKLOG 12j). Sonuç: {darphane: bölge}.
+final _liveMintSearchProvider =
+    FutureProvider.autoDispose.family<Map<String, String>, String>((ref, q) async {
+  final api = ref.read(variantsApiProvider);
+  final known = <String, String>{
+    for (final r in RegionData.regionCodes)
+      for (final m in RegionData.getMintsForRegion(r)) m: r,
+  };
+  final out = <String, String>{};
+  for (final name in (await api.suggestMints(q)).take(15)) {
+    final region = known[name] ?? await api.regionOfMint(name);
+    if (region != null && RegionData.regionCodes.contains(region)) out[name] = region;
+  }
+  return out;
+});
+
 /// Tüm darphaneleri bölgelere göre gruplandırarak listeleyen sayfa
-class MintsListPage extends StatefulWidget {
+class MintsListPage extends ConsumerStatefulWidget {
   const MintsListPage({super.key});
 
   @override
-  State<MintsListPage> createState() => _MintsListPageState();
+  ConsumerState<MintsListPage> createState() => _MintsListPageState();
 }
 
-class _MintsListPageState extends State<MintsListPage> {
+class _MintsListPageState extends ConsumerState<MintsListPage> {
   String? _expandedRegion;
   String _searchQuery = '';
+  String _liveQuery = '';
+  Timer? _debounce;
   final TextEditingController _searchController = TextEditingController();
+
+  void _setQuery(String value) {
+    setState(() => _searchQuery = value);
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) setState(() => _liveQuery = value.trim().toLowerCase());
+    });
+  }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  List<MapEntry<String, String>> _getFilteredRegions() {
+  bool _matches(String mint) =>
+      _formatMintName(mint).toLowerCase().contains(_searchQuery.toLowerCase());
+
+  List<MapEntry<String, String>> _getFilteredRegions(Map<String, String> live) {
     final regions = RegionData.getRegionsByPopularity(AppLocalizations.of(context));
     if (_searchQuery.isEmpty) return regions;
-
-    // Filter regions that have mints matching the search query
-    return regions.where((region) {
-      final mints = RegionData.getMintsForRegion(region.key);
-      if (mints.isEmpty) return false;
-      return mints.any((mint) =>
-          _formatMintName(mint).toLowerCase().contains(_searchQuery.toLowerCase()));
-    }).toList();
+    // Gömülü listede ya da canlı önerilerde aramayla eşleşen darphanesi olan bölgeler
+    return regions.where((region) => _getFilteredMints(region.key, live).isNotEmpty).toList();
   }
 
-  List<String> _getFilteredMints(String regionCode) {
+  List<String> _getFilteredMints(String regionCode, Map<String, String> live) {
     final mints = RegionData.getMintsForRegion(regionCode);
     if (_searchQuery.isEmpty) return mints;
-    return mints.where((mint) =>
-        _formatMintName(mint).toLowerCase().contains(_searchQuery.toLowerCase())).toList();
+    return <String>{
+      ...mints.where(_matches),
+      for (final e in live.entries)
+        if (e.value == regionCode && _matches(e.key)) e.key,
+    }.toList();
   }
 
   /// Bölge ekini kırpar: "antiocheia_pisidia" → "Antiocheia" (başlık zaten
@@ -79,7 +110,10 @@ class _MintsListPageState extends State<MintsListPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final c = context.numColors;
-    final regions = _getFilteredRegions();
+    final live = _searchQuery.isNotEmpty && _liveQuery.length >= 3
+        ? ref.watch(_liveMintSearchProvider(_liveQuery)).valueOrNull ?? const <String, String>{}
+        : const <String, String>{};
+    final regions = _getFilteredRegions(live);
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -108,7 +142,7 @@ class _MintsListPageState extends State<MintsListPage> {
                         icon: const Icon(Icons.clear),
                         onPressed: () {
                           _searchController.clear();
-                          setState(() => _searchQuery = '');
+                          _setQuery('');
                         },
                       )
                     : null,
@@ -120,7 +154,7 @@ class _MintsListPageState extends State<MintsListPage> {
                 ),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
-              onChanged: (value) => setState(() => _searchQuery = value),
+              onChanged: _setQuery,
             ),
           ),
           // Regions list with expandable mints
@@ -130,7 +164,7 @@ class _MintsListPageState extends State<MintsListPage> {
               itemCount: regions.length,
               itemBuilder: (context, index) {
                 final region = regions[index];
-                final mints = _getFilteredMints(region.key);
+                final mints = _getFilteredMints(region.key, live);
                 if (mints.isEmpty) return const SizedBox.shrink();
 
                 final isExpanded = _expandedRegion == region.key;

@@ -142,6 +142,25 @@ class VariantsApi {
     }
   }
 
+  /// Canlı darphane önerileri (`GET /v1/suggest/mints?q=`): katalogdaki darphane kimlikleri.
+  /// Gömülü listede (RegionData.mints) olmayan, katalog girişiyle gelen darphaneler de döner.
+  Future<List<String>> suggestMints(String q) async {
+    final res = await _client.dio.get('/suggest/mints', queryParameters: {'q': q});
+    final list = res.data is Map ? res.data['data'] : null;
+    if (list is! List) return const [];
+    return [
+      for (final m in list)
+        if (m is Map && m['name'] is String && (m['name'] as String).isNotEmpty) m['name'] as String,
+    ];
+  }
+
+  /// Darphanenin bölgesi: o darphanenin ilk sikkesinin bölgesi (tek kayıtlık liste isteği).
+  Future<String?> regionOfMint(String mint) async {
+    final (items, _) = await list(mint: mint, perPage: 1);
+    final r = items.isEmpty ? null : items.first.regionCode;
+    return (r == null || r.isEmpty) ? null : r;
+  }
+
   /// Bölgedeki darphaneler ve sikke sayıları (yalnız sikkesi olanlar).
   /// `facet_limit` verilmezse sunucu 15'te keser (Karya'da 32 darphane var).
   Future<Map<String, int>> mintCounts(String region) async {
