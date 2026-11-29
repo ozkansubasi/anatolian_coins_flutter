@@ -136,8 +136,8 @@
  },
  {
   "name": "Apameia",
-  "lat": 38.517,
-  "lng": 30.158
+  "lat": 38.068,
+  "lng": 30.169
  },
  {
   "name": "Ankyra",
@@ -556,8 +556,8 @@
  },
  {
   "name": "Sillyon",
-  "lat": 36.95,
-  "lng": 30.8
+  "lat": 36.991,
+  "lng": 30.987
  },
  {
   "name": "Seleukeia",
@@ -648,5 +648,60 @@
   "name": "Grynion",
   "lat": 38.9,
   "lng": 27.017
+ },
+ {
+  "name": "Germe",
+  "lat": 39.369,
+  "lng": 27.691
+ },
+ {
+  "name": "Hadrianoi",
+  "lat": 39.906,
+  "lng": 28.999
+ },
+ {
+  "name": "Atarneus",
+  "lat": 39.091,
+  "lng": 26.921
+ },
+ {
+  "name": "Poimanenon",
+  "lat": 40.079,
+  "lng": 27.892
+ },
+ {
+  "name": "Kebren",
+  "lat": 39.742,
+  "lng": 26.563
+ },
+ {
+  "name": "Neandreia",
+  "lat": 39.724,
+  "lng": 26.273
+ },
+ {
+  "name": "Gergis",
+  "lat": 39.898,
+  "lng": 26.609
+ },
+ {
+  "name": "Larisa Phrikonis",
+  "lat": 38.689,
+  "lng": 27.033
+ },
+ {
+  "name": "Nysa",
+  "lat": 37.903,
+  "lng": 28.145
+ },
+ {
+  "name": "Herakleia (Latmos)",
+  "lat": 37.502,
+  "lng": 27.525
+ },
+ {
+  "name": "Hierapolis Kastabala",
+  "lat": 37.176,
+  "lng": 36.187
  }
 ]
