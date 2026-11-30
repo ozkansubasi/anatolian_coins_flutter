@@ -33,12 +33,12 @@ void main() {
     expect(placed, {'a', 'c'});
   });
 
-  test('önemli kentler: sitedeki 141 kent, adlar tekil, Anadolu çevresinde', () {
+  test('önemli kentler: sitedeki 158 kent, adlar tekil, Anadolu çevresinde', () {
     final cities = [
       for (final c in jsonDecode(File('assets/data/ancient_major_cities.json').readAsStringSync()) as List)
         AncientMapCity.fromJson(c as Map<String, dynamic>),
     ];
-    expect(cities.length, 141);
+    expect(cities.length, 158);
     expect(cities.map((c) => c.name).toSet().length, cities.length);
     for (final c in cities) {
       expect(c.lat, inInclusiveRange(34, 43), reason: c.name);

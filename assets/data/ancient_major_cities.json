@@ -703,5 +703,90 @@
   "name": "Hierapolis Kastabala",
   "lat": 37.176,
   "lng": 36.187
+ },
+ {
+  "name": "Perinthos",
+  "lat": 40.971,
+  "lng": 27.953
+ },
+ {
+  "name": "Hadrianoupolis",
+  "lat": 41.676,
+  "lng": 26.563
+ },
+ {
+  "name": "Ainos",
+  "lat": 40.725,
+  "lng": 26.086
+ },
+ {
+  "name": "Bizye",
+  "lat": 41.573,
+  "lng": 27.765
+ },
+ {
+  "name": "Chersonesos",
+  "lat": 40.337,
+  "lng": 26.488
+ },
+ {
+  "name": "Kardia/Lysimacheia",
+  "lat": 40.548,
+  "lng": 26.751
+ },
+ {
+  "name": "Alopekonnesos",
+  "lat": 40.314,
+  "lng": 26.25
+ },
+ {
+  "name": "Elaious",
+  "lat": 40.054,
+  "lng": 26.223
+ },
+ {
+  "name": "Kypsela",
+  "lat": 40.925,
+  "lng": 26.392
+ },
+ {
+  "name": "Selymbria",
+  "lat": 41.078,
+  "lng": 28.248
+ },
+ {
+  "name": "Bisanthe",
+  "lat": 40.978,
+  "lng": 27.508
+ },
+ {
+  "name": "Imbros",
+  "lat": 40.233,
+  "lng": 25.901
+ },
+ {
+  "name": "Seleukeia Pieria",
+  "lat": 36.121,
+  "lng": 35.929
+ },
+ {
+  "name": "Edessa",
+  "lat": 37.149,
+  "lng": 38.787
+ },
+ {
+  "name": "Karrhai",
+  "lat": 36.864,
+  "lng": 39.031
+ },
+ {
+  "name": "Nisibis",
+  "lat": 37.068,
+  "lng": 41.215
+ },
+ {
+  "name": "Tigranokerta",
+  "lat": 37.977,
+  "lng": 41.382
  }
 ]
