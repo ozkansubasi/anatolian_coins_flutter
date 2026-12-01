@@ -281,6 +281,14 @@ LEJANT_KAPI_BAS = "/app/index/hukumdar_bas_kapi.npz"
 PORTRE_KAPI_FLAG = "/app/index/portre_kapi.on"
 SCOPE_MAX = 0.42
 AYIRT_FLAG = "/app/index/ayirt.on"
+# Faz 0 A1 (2026-12-01): ruler filter. On an unverified answer, the ruler the legend layer named (lejant_okur.karar)
+# moves the candidates of that ruler (hierarchy `a` = portrait person or `o` = authority) among the first SUZGEC_K
+# visual candidates ahead of the others; visual order is kept inside both groups. Only the ORDER of the shown list
+# changes: acceptance, scope and the reason were already decided from the visual evidence. Offline (Mac, D0 scoring,
+# live index copy; VCoins 124 + FB 123): VCoins top-1 49 -> 51 with no loss, FB top candidate's ruler right 7 -> 17 / 65.
+# Plan: NumisTR claudedocs/ai-veri-kolu-faz0-plan-2026-12-01.md "Ölçüm A1". Checked per request; off = old behaviour.
+SUZGEC_FLAG = os.environ.get("NUMISTR_SUZGEC_FLAG", "/app/index/hukumdar_suzgec.on")
+SUZGEC_K = 20
 HIER_T = 0.05
 BASIS_K = 20                    # rows looked at to tell which photo is the portrait (obverse) side
 RULER_K, RULER_SHARE, RULER_MIN_COS = 10, 0.70, 0.60
@@ -815,6 +823,7 @@ class RecognitionService:
         if okuma is None:
             okuma = side['lejant_okuma'] = lo.oku(side.get('vimg'))
         r = lo.karar(okuma, vec)
+        side['lejant_karar'] = r                # Faz 0 A1 reads the raw legend decision
         logger.info("lejant: %d ms decision=%s" % ((time.time() - t0) * 1000, r))
         if not r:
             return ident
@@ -837,6 +846,19 @@ class RecognitionService:
             new['dynasty'] = self._dynasty_info(g)
         new['legend'] = {'tokens': r['tokens'], 'portrait_p': r['p'], 'replaced': claimed}
         return new
+
+    def _ruler_filter(self, ranked, ruler):
+        """Faz 0 A1: -> `ranked` with the candidates of `ruler` among the first SUZGEC_K moved ahead, or None (no
+        candidate of that ruler there, or the order would not change)."""
+        head = ranked[:SUZGEC_K]
+        hit = [(a, d) for a, d in head
+               if ruler in (self.hier.get(a, {}).get('a'), self.hier.get(a, {}).get('o'))]
+        if not hit:
+            return None
+        new = hit + [x for x in head if x not in hit]
+        if new == head:
+            return None
+        return new + ranked[SUZGEC_K:]
 
     def _portre_kapi(self, ruler, side):
         """Portrait-vote ruler (unverified result) -> kept, or None when the second portrait head does not rank the
@@ -1298,6 +1320,49 @@ class RecognitionService:
                     ident = self._lejant_ust(ident, obv, rev, verified)
                 except Exception as e:
                     logger.error("lejant: failed: %s" % e, exc_info=True)
+
+            # Faz 0 A1: the ruler the legend named reorders the shown candidates (unverified answers only). A tied group
+            # may lose members past the limit to candidates of the named ruler: the legend tells them apart, the image
+            # could not.
+            if not verified and (matches or near) and os.path.exists(SUZGEC_FLAG):
+                try:
+                    karar = next((s.get('lejant_karar') for s in (obv, rev) if s and s.get('lejant_karar')), None)
+                    name = karar.get('ruler') if karar else None
+                    new = self._ruler_filter(ranked, name) if name else None
+                    if new is not None:
+                        before = (matches or near)[0]['article_id']
+                        if matches:
+                            out = []
+                            for a, d in new:
+                                conf = _conf(d)
+                                if verify_ran:
+                                    conf = min(conf, UNVERIFIED_CAP)
+                                if conf < MIN_CONF:
+                                    continue
+                                out.append(_entry(a, d, conf, len(out) + 1, a in tied_set))
+                                if len(out) >= limit:
+                                    break
+                            if out:
+                                matches, top = out, out[0]['confidence']
+                        else:
+                            out = []
+                            for a, d in new:
+                                conf = min(_conf(d), UNVERIFIED_CAP)
+                                if conf < NEAR_MIN_CONF:
+                                    continue
+                                out.append(_entry(a, d, conf, len(out) + 1, False))
+                                if len(out) >= NEAR_N:
+                                    break
+                            if out:
+                                near = out
+                        if os.path.exists(AYIRT_FLAG) and self.ayirt is not None:
+                            try:
+                                self.ayirt.annotate(matches if matches else near)
+                            except Exception as e:
+                                logger.error("ADR-012: distinguish failed: %s" % e, exc_info=True)
+                        logger.info("A1: ruler=%s top %s -> %s" % (name, before, (matches or near)[0]['article_id']))
+                except Exception as e:                  # optional layer: never fails the recognition
+                    logger.error("A1: ruler filter failed: %s" % e, exc_info=True)
 
             quality = {}
             if obv:
