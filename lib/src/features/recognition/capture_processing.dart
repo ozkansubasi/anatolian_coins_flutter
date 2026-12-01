@@ -92,6 +92,18 @@ img.Image _rotatedFrame(img.Image src, double degrees) {
   return canvas;
 }
 
+/// Önizlemedeki tarama çerçevesi: kutunun ortasında, kısa kenarın bu oranı kadar kare.
+/// Yakınlaştırılmış görünümde yalnız bu kare gönderilir (2026-12-01, kullanıcı: ekran
+/// görüntüsünden seçerken neyin okunacağı görünmüyordu).
+const double scanWindowFraction = 0.9;
+
+/// Kılavuz dairenin çapı / kare kenarı. Sikke daireyi doldurunca karede kenar payı kalır:
+/// sunucu sikkeyi karenin ortasından başlayarak ayırır, arka planla sınırı görmesi gerekir.
+const double scanCircleFraction = 1 / 1.15;
+
+double scanWindowSide(double viewWidth, double viewHeight) =>
+    scanWindowFraction * math.min(viewWidth, viewHeight);
+
 /// Önizlemedeki yakınlaştırma durumu: görüntü kutusunun boyutu ve `InteractiveViewer`
 /// dönüşümü (görünüm = içerik × [scale] + ([tx], [ty])).
 class PreviewViewport {
@@ -101,12 +113,16 @@ class PreviewViewport {
   final double tx;
   final double ty;
 
+  /// Taranan kare çerçevenin kenarı (görünüm birimi, kutu ortasında). `null`: kutunun tamamı.
+  final double? window;
+
   const PreviewViewport({
     required this.viewWidth,
     required this.viewHeight,
     required this.scale,
     required this.tx,
     required this.ty,
+    this.window,
   });
 }
 
@@ -115,6 +131,9 @@ class PreviewViewport {
 /// Görsel kutuya döndürülmeden "contain" ile oturur ve kutu merkezi çevresinde döner; bu yüzden
 /// kutu merkezi döndürülmüş karenin merkezine, bir görünüm birimi 1/k piksele karşılık gelir.
 /// Görünen bölge görselin dışında kalıyorsa ya da çok küçükse `null` döner (tam kare gider).
+///
+/// [PreviewViewport.window] verilmişse dönen dikdörtgen o kare çerçevedir ve görselin dışına
+/// taşabilir (x/y negatif, kenar karenin ötesinde): taşan kısım doldurulur, sikke ortada kalır.
 ({int x, int y, int width, int height})? viewportCropRect({
   required int srcWidth,
   required int srcHeight,
@@ -129,6 +148,16 @@ class PreviewViewport {
       ((viewX - v.tx) / v.scale - v.viewWidth / 2) / k + frameWidth / 2;
   double toFrameY(double viewY) =>
       ((viewY - v.ty) / v.scale - v.viewHeight / 2) / k + frameHeight / 2;
+  final win = v.window;
+  if (win != null) {
+    final side = (win / v.scale / k).round();
+    final x = (toFrameX(v.viewWidth / 2) - side / 2).round();
+    final y = (toFrameY(v.viewHeight / 2) - side / 2).round();
+    final ix = math.min(x + side, frameWidth) - math.max(x, 0);
+    final iy = math.min(y + side, frameHeight) - math.max(y, 0);
+    if (side < minSide || ix < minSide || iy < minSide) return null;
+    return (x: x, y: y, width: side, height: side);
+  }
   final x0 = toFrameX(0).clamp(0.0, frameWidth.toDouble()).round();
   final x1 = toFrameX(v.viewWidth).clamp(0.0, frameWidth.toDouble()).round();
   final y0 = toFrameY(0).clamp(0.0, frameHeight.toDouble()).round();
@@ -174,9 +203,26 @@ Uint8List prepareScanImage(Uint8List bytes, double degrees, PreviewViewport? vie
     frameHeight: frame.height,
     viewport: viewport,
   );
-  final out =
-      r == null ? frame : img.copyCrop(frame, x: r.x, y: r.y, width: r.width, height: r.height);
+  final out = r == null ? frame : _cropPadded(frame, r, () => _borderMean(src));
   return Uint8List.fromList(img.encodeJpg(out, quality: quality));
+}
+
+/// [r] görselin içindeyse düz kırpar; dışına taşıyorsa taşan kısım [fill] rengiyle dolar ve
+/// görselin parçası aynı yerine konur (`copyCrop` taşmayı kenara sıkıştırıp sikkeyi kaydırırdı).
+img.Image _cropPadded(
+    img.Image frame, ({int x, int y, int width, int height}) r, img.Color Function() fill) {
+  if (r.x >= 0 && r.y >= 0 && r.x + r.width <= frame.width && r.y + r.height <= frame.height) {
+    return img.copyCrop(frame, x: r.x, y: r.y, width: r.width, height: r.height);
+  }
+  final canvas = img.Image(width: r.width, height: r.height);
+  img.fill(canvas, color: fill());
+  final sx = math.max(r.x, 0);
+  final sy = math.max(r.y, 0);
+  final w = math.min(r.x + r.width, frame.width) - sx;
+  final h = math.min(r.y + r.height, frame.height) - sy;
+  final part = img.copyCrop(frame, x: sx, y: sy, width: w, height: h);
+  img.compositeImage(canvas, part, dstX: sx - r.x, dstY: sy - r.y);
+  return canvas;
 }
 
 img.Color _borderMean(img.Image im) {

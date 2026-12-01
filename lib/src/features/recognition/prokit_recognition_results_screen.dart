@@ -10,6 +10,7 @@ import '../../core/navigation.dart';
 import '../../core/num_colors.dart';
 import '../../core/num_text.dart';
 import '../../core/region_data.dart';
+import 'coin_flip_loader.dart';
 import 'modern_coin_text.dart';
 import 'recognition_service.dart';
 import '../history/scan_history_service.dart';
@@ -169,34 +170,15 @@ class _ProkitRecognitionResultsScreenState
   // --- Durumlar --------------------------------------------------------------
 
   Widget _buildLoading(AppLocalizations l10n) {
-    final c = context.numColors;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Kullanıcının kendi fotoğrafı, etrafında ilerleme halkası
-            SizedBox(
-              width: 132,
-              height: 132,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  SizedBox(
-                    width: 132,
-                    height: 132,
-                    child: CircularProgressIndicator(strokeWidth: 3, color: c.accent),
-                  ),
-                  ClipOval(
-                    child: Image.file(_obverseFile,
-                        width: 116, height: 116, fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Icon(Icons.monetization_on, size: 56, color: c.hint)),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 28),
+            // Kullanıcının gönderdiği yüzler dönerek gösterilir (ön → arka); 2026-12-01.
+            CoinFlipLoader(front: _obverseFile, back: _reverseFile),
+            const SizedBox(height: 20),
             const ScanProgressMessage(),
           ],
         ),

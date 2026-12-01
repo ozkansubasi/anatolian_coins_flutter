@@ -86,6 +86,26 @@ void main() {
     expect(find.text('İki parmağınızı kullanarak sikke görselini yakınlaştırın'), findsOneWidget);
   });
 
+  testWidgets('yakınlaşınca taranacak kare çerçeve ve ipucu görünür, küçültünce kalkar', (tester) async {
+    const frameHint = 'Sikkeyi daireye oturtun. Yalnız aydınlık kare taranır.';
+    final frame = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter.runtimeType.toString() == '_ScanFramePainter');
+    await pumpScreen(tester, on);
+    expect(frame, findsNothing);
+    expect(find.text(frameHint), findsNothing);
+
+    final center = tester.getCenter(find.byType(InteractiveViewer).first);
+    await pinch(tester, center, 40, 120);
+    expect(frame, findsOneWidget);
+    expect(find.text(frameHint), findsOneWidget);
+    // Çerçeve görsel kutusuyla aynı alanı kaplar (kare, kutunun kısa kenarından hesaplanır).
+    expect(tester.getSize(frame), tester.getSize(find.byType(InteractiveViewer).first));
+
+    await pinch(tester, center, 120, 10);
+    expect(frame, findsNothing);
+    expect(find.text(frameHint), findsNothing);
+  });
+
   testWidgets('tam ölçekte tek parmak diğer yüze geçer; yakınken sayfa kaymaz', (tester) async {
     await pumpScreen(tester, <String, dynamic>{'obverse': on, 'reverse': ark});
     final page = find.byType(PageView);

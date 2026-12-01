@@ -183,6 +183,57 @@ void main() {
       expect(out.height, 800);
     });
 
+    group('tarama çerçevesi (kare pencere)', () {
+      PreviewViewport framed(double s, double px, double py, {double w = 400, double h = 800}) {
+        final v = look(s, px, py, w: w, h: h);
+        return PreviewViewport(
+            viewWidth: w,
+            viewHeight: h,
+            scale: s,
+            tx: v.tx,
+            ty: v.ty,
+            window: scanWindowSide(w, h));
+      }
+
+      test('yalnız ortadaki kare gider; sikke karenin ortasında', () {
+        // Kare 0,9 × 400 = 360 görünüm birimi; ölçek 4 → 90 px.
+        final out = img.decodeJpg(prepareScanImage(disc(100, 150), 0, framed(4, 100, 150)))!;
+        expect(out.width, 90);
+        expect(out.height, 90);
+        final c = redCentroid(out);
+        expect(c.x, closeTo(45, 3));
+        expect(c.y, closeTo(45, 3));
+      });
+
+      test('kare görselin kenarından taşarsa sikke yine ortada, taşan kısım kenar rengi', () {
+        // Disk sol üst köşede (60,60); ölçek 2 → kare 180 px, sol ve üst 30 px dışarıda.
+        final out = img.decodeJpg(prepareScanImage(disc(60, 60), 0, framed(2, 60, 60)))!;
+        expect(out.width, 180);
+        expect(out.height, 180);
+        final c = redCentroid(out);
+        expect(c.x, closeTo(90, 3));
+        expect(c.y, closeTo(90, 3));
+        final pad = out.getPixel(3, 3);
+        expect(pad.r, inInclusiveRange(105, 135)); // gri (120) kenar rengi, siyah değil
+        expect(pad.g, inInclusiveRange(105, 135));
+      });
+
+      test('döndürülmüş görselde de kare ekrandaki noktayı ortalar', () {
+        final out =
+            img.decodeJpg(prepareScanImage(disc(200, 150), 90, framed(4, 450, 400)))!;
+        expect(out.width, out.height);
+        final c = redCentroid(out);
+        expect(c.x, closeTo(out.width / 2, 4));
+        expect(c.y, closeTo(out.height / 2, 4));
+      });
+
+      test('kare görselin tamamen dışındaysa tam kare gider', () {
+        final out = img.decodeJpg(prepareScanImage(disc(100, 150), 0, framed(4, 2000, 2000)))!;
+        expect(out.width, 400);
+        expect(out.height, 800);
+      });
+    });
+
     test('yakınlaşmış görünümde döndürünce ekran ortasındaki nokta yerinde kalır', () {
       // Kırmızı disk ekranın ortasındayken 90° dönsün: yeni öteleme diski yine ortaya getirmeli.
       final before = look(4, 100, 150);

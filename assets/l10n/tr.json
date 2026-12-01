@@ -312,6 +312,7 @@
   "preview": "Önizleme",
   "rotate": "Döndür",
   "preview_zoom_hint": "İki parmağınızı kullanarak sikke görselini yakınlaştırın",
+  "preview_frame_hint": "Sikkeyi daireye oturtun. Yalnız aydınlık kare taranır.",
   "image_not_found": "Görsel bulunamadı",
   "image_load_failed": "Görsel yüklenemedi",
   "image_counter": "Görsel {current} / {total}",

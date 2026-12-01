@@ -141,12 +141,15 @@ class _ProkitImagePreviewScreenState extends ConsumerState<ProkitImagePreviewScr
   PreviewViewport? _viewportFor(int tab) {
     if (!_zoomed[tab]) return null;
     final m = _zoom[tab].value;
+    final size = _viewSize[tab];
     return PreviewViewport(
-      viewWidth: _viewSize[tab].width,
-      viewHeight: _viewSize[tab].height,
+      viewWidth: size.width,
+      viewHeight: size.height,
       scale: m.getMaxScaleOnAxis(),
       tx: m.storage[12],
       ty: m.storage[13],
+      // Yalnız ekrandaki tarama çerçevesi gider (bkz. _ScanFramePainter).
+      window: scanWindowSide(size.width, size.height),
     );
   }
 
@@ -190,12 +193,17 @@ class _ProkitImagePreviewScreenState extends ConsumerState<ProkitImagePreviewScr
   }
 
   Future<void> _uploadAndRecognize() async {
+    // İki yüzün çerçevesi düğmeye basıldığı anda alınır. 2026-12-01 hata: arka yüzünki ön yüz
+    // sıkıştırıldıktan SONRA okunuyordu; arada ekran "işleniyor" durumuna geçip görsel alanı
+    // daraldığından arka yüz kullanıcının çerçevelediğinden yukarı kaymış gidiyordu.
+    final obverseView = _viewportFor(0);
+    final reverseView = _reverseFile != null ? _viewportFor(1) : null;
     setState(() {
       _isProcessing = true;
     });
 
     try {
-      final compressedObverse = await _compressImage(_obverseFile!, _obverseRotation, _viewportFor(0), 'obverse');
+      final compressedObverse = await _compressImage(_obverseFile!, _obverseRotation, obverseView, 'obverse');
 
       if (compressedObverse == null) {
         throw Exception('Failed to process obverse image');
@@ -210,7 +218,7 @@ class _ProkitImagePreviewScreenState extends ConsumerState<ProkitImagePreviewScr
 
       File? compressedReverse;
       if (_reverseFile != null) {
-        compressedReverse = await _compressImage(_reverseFile!, _reverseRotation, _viewportFor(1), 'reverse');
+        compressedReverse = await _compressImage(_reverseFile!, _reverseRotation, reverseView, 'reverse');
 
         if (compressedReverse == null) {
           throw Exception('Failed to process reverse image');
@@ -497,6 +505,17 @@ class _ProkitImagePreviewScreenState extends ConsumerState<ProkitImagePreviewScr
                     ),
                   ),
 
+                  // Tarama çerçevesi: yakınlaşınca yalnız kare içi gönderilir, dışı karartılır.
+                  if (_zoomed[tab] && file.existsSync())
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: ClipRRect(
+                          borderRadius: radius(20),
+                          child: const CustomPaint(painter: _ScanFramePainter()),
+                        ),
+                      ),
+                    ),
+
                   // Label badge
                   Positioned(
                     top: 16,
@@ -518,7 +537,7 @@ class _ProkitImagePreviewScreenState extends ConsumerState<ProkitImagePreviewScr
                     ),
                   ),
 
-                  if (!_zoomed[tab] && file.existsSync())
+                  if (file.existsSync())
                     Positioned(
                       left: 16,
                       right: 16,
@@ -532,7 +551,8 @@ class _ProkitImagePreviewScreenState extends ConsumerState<ProkitImagePreviewScr
                               borderRadius: radius(12),
                             ),
                             child: Text(
-                              AppLocalizations.of(context).translate('preview_zoom_hint'),
+                              AppLocalizations.of(context).translate(
+                                  _zoomed[tab] ? 'preview_frame_hint' : 'preview_zoom_hint'),
                               textAlign: TextAlign.center,
                               style: primaryTextStyle(size: 12, color: white),
                             ),
@@ -626,17 +646,8 @@ class _ProkitImagePreviewScreenState extends ConsumerState<ProkitImagePreviewScr
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Progress indicator
-          if (_isProcessing)
-            Column(
-              children: [
-                LinearProgressIndicator(
-                  backgroundColor: numSurfaceDark,
-                  valueColor: const AlwaysStoppedAnimation<Color>(numPrimaryLight),
-                ),
-                16.height,
-              ],
-            ),
+          // İşlenirken ayrı ilerleme çubuğu YOK: panel uzayınca görsel alanı daralıyor,
+          // yakınlaştırılmış görsel yukarı kayıyordu (2026-12-01). Düğme zaten "işleniyor" der.
 
           // Faz B: istege bagli detaylar (metal / agirlik / cap)
           _buildOptionalDetails(l10n),
@@ -916,4 +927,54 @@ class _ProkitImagePreviewScreenState extends ConsumerState<ProkitImagePreviewScr
       ],
     );
   }
+}
+
+/// Yakınlaştırılmış önizlemede taranacak bölgeyi gösterir: kutu ortasında kare
+/// ([scanWindowSide]), dışı karartılmış; içinde sikkenin oturacağı kılavuz daire ve kamera
+/// ekranındakiyle aynı köşe işaretleri. Kare, `prepareScanImage`'in gönderdiği bölgenin aynısıdır.
+class _ScanFramePainter extends CustomPainter {
+  const _ScanFramePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final side = scanWindowSide(size.width, size.height);
+    final square = Rect.fromCenter(center: size.center(Offset.zero), width: side, height: side);
+
+    final dim = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size)
+      ..addRect(square);
+    canvas.drawPath(dim, Paint()..color = black.withValues(alpha: 0.55));
+
+    canvas.drawRect(
+        square,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..color = white.withValues(alpha: 0.5));
+
+    canvas.drawCircle(
+        square.center,
+        side * scanCircleFraction / 2,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..color = numPrimaryLight.withValues(alpha: 0.9));
+
+    final corner = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round
+      ..color = numPrimaryLight;
+    final l = math.min(28.0, side / 6);
+    for (final c in [square.topLeft, square.topRight, square.bottomLeft, square.bottomRight]) {
+      final dx = c.dx == square.left ? l : -l;
+      final dy = c.dy == square.top ? l : -l;
+      canvas.drawLine(c, c.translate(dx, 0), corner);
+      canvas.drawLine(c, c.translate(0, dy), corner);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ScanFramePainter oldDelegate) => false;
 }
