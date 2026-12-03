@@ -263,6 +263,26 @@ SCOPE_FLAG = "/app/index/kapsam.on"
 # NEAR_MIN_CONF); the app lists them under "no certain match - closest candidates". Checked per request (delete = off,
 # no restart). Report: NumisTR claudedocs/ai-r2-roma-basvuru-dizini-2026-12-02.md "Ek ölçüm E · SONUÇ"
 SCOPE_NEAR_FLAG = "/app/index/kapsam_aday.on"
+# ---- Roma başvuru (2026-12-03): Roman imperial coins of the Rome mint are not in the catalogue ----
+# A separate reference set (OCRE types of the Rome mint with open-licence museum photos: 9,290 types, ~64,000 photo
+# vectors, ft3 space) is searched with the same photos. While ROMA_FLAG exists, for an UNVERIFIED answer:
+#  - K: when the best reference type scores at least as well as the best catalogue candidate (cosine difference >=
+#    ROMA_K) the answer is 'out_of_catalog' (the catalogue candidates still travel in near_matches, C3);
+#  - when K holds and the reference itself is a plausible match (confidence >= MIN_CONF) the response carries the
+#    nearest reference types (`reference_matches`) and the identification card names the portrait from them:
+#    one name only if ROMA_VOTE_SOLO of the first ROMA_VOTE_N reference types agree, or if the card's own name is the
+#    majority with ROMA_VOTE_CARD votes; otherwise up to ROMA_ALT_N "possible rulers". The card's own name is never
+#    used alone for such a coin (seller photos of 533 Rome-mint coins: card alone 50 of 70 right; this rule 95 of 96).
+# Gods, personifications and anonymous "portraits" are never offered as a name (left out of the data file).
+# Data: NumisTR scripts/ai1/roma_basvuru_kur.py -> ROMA_VEC + ROMA_META (loaded on first use). Optional layer: it
+# never fails a recognition. Report: NumisTR claudedocs/ai-roma-basvuru-sunucu-2026-12-03.md
+ROMA_FLAG = "/app/index/roma_basvuru.on"
+ROMA_VEC = "/app/index/roma_basvuru_ft3.npz"
+ROMA_META = "/app/index/roma_basvuru.json"
+ROMA_K = -0.022                 # reference top - catalogue top, cosine (measured as -0.02 on the ft1 scale, x 1.106)
+ROMA_VOTE_N, ROMA_VOTE_SOLO, ROMA_VOTE_CARD = 10, 8, 5
+ROMA_ALT_N = 3
+ROMA_LIST_N = 5
 # ---- Lejant + portre (2026-11-25): ruler card for unverified coins from the legend + a portrait head ----
 # The portrait side's coin crop is unwrapped along the rim and read with PP-OCRv5 (no text detection); a ruler word
 # (ANTONINVS, GETA, CONSTANTINVS ...) gives candidate persons and a linear portrait head (trained on the catalog's
@@ -353,6 +373,39 @@ def lf_load(path: str):
     return (p, d.astype(np.float32)) if len(p) >= 8 else None
 
 
+class RomaReference:
+    """Reference types outside the catalogue (see ROMA_FLAG). Scores follow `_fuse`: per face the best photo of a type,
+    0.45 obverse + 0.55 reverse, photos taken the other way round allowed; one photo -> best photo of either face."""
+
+    def __init__(self, vec_path: str, meta_path: str):
+        d = np.load(vec_path)
+        self.E = d['E'].astype(np.float32)
+        self.bas = {'on': d['on_bas'], 'arka': d['arka_bas']}
+        self.ix = {'on': d['on_ix'], 'arka': d['arka_ix']}
+        with open(meta_path, encoding='utf-8') as f:
+            j = json.load(f)
+        self.types = j['tipler']
+        self.people = j['kisi']
+        self.url = j.get('url') or ''
+        self.by_note = {v['not']: k for k, v in self.people.items() if v.get('not')}
+        assert len(self.types) == len(self.bas['on']) == len(self.bas['arka'])
+
+    def score(self, obv_embs, rev_embs) -> np.ndarray:
+        s = {}
+        for key, embs in (('on', obv_embs), ('arka', rev_embs)):
+            if embs:
+                s[key] = (np.stack(embs).astype(np.float32) @ self.E.T).max(0)
+
+        def m(q, t):
+            return np.maximum.reduceat(s[q][self.ix[t]], self.bas[t])
+
+        if len(s) == 2:
+            return np.maximum(W_OBV * m('on', 'on') + W_REV * m('arka', 'arka'),
+                              W_OBV * m('arka', 'on') + W_REV * m('on', 'arka'))
+        q = next(iter(s))
+        return np.maximum(m(q, 'on'), m(q, 'arka'))
+
+
 class RecognitionService:
     def __init__(self, efficientnet_path: str = None, faiss_index_path: str = None,
                  faiss_metadata_path: str = None, db_host: str = None, db_port: int = None,
@@ -440,6 +493,89 @@ class RecognitionService:
         self.ayirt, self.ayirt_mtime = None, None   # ADR-012
         self.lejant, self.lejant_hata = None, False  # Lejant + portre: loaded on first use while the flag exists
         self._ayirt_load()
+
+    def _roma_load(self):
+        """Reference set, loaded on the first request that needs it (ROMA_FLAG). None if the files are missing."""
+        if getattr(self, '_roma', None) is None and not getattr(self, '_roma_failed', False):
+            try:
+                if os.path.exists(ROMA_VEC) and os.path.exists(ROMA_META):
+                    self._roma = RomaReference(ROMA_VEC, ROMA_META)
+                    logger.info("roma: reference loaded: %d types, %d vectors, %d people" % (
+                        len(self._roma.types), len(self._roma.E), len(self._roma.people)))
+                else:
+                    self._roma_failed = True
+                    logger.error("roma: reference files missing, layer off")
+            except Exception as e:
+                self._roma_failed = True
+                logger.error("roma: reference not loaded, layer off: %s" % e, exc_info=True)
+        return getattr(self, '_roma', None)
+
+    def _roma_person(self, ref, pid):
+        """Card entry of a reference person: the catalogue's own note when it has one (same name on every card)."""
+        v = ref.people[pid]
+        if v.get('not') and v['not'] in self.notes:
+            return self._ruler_info(v['not'])
+        return {'name': v['en'], 'name_tr': v['tr'], 'name_en': v['en'], 'kind': v.get('tur', 'ruler'), 'share': None,
+                'reign_tr': v.get('donem_tr'), 'reign_en': v.get('donem_en'), 'note_tr': None, 'note_en': None}
+
+    def _roma_card(self, ident, ref, p):
+        """-> (identification, reference_matches) for an out-of-catalogue answer the reference fits (see ROMA_FLAG)."""
+        order = np.argsort(-p)[:20]
+        people = [[k for k in ref.types[int(i)]['k'] if k in ref.people] for i in order]
+        votes: Dict[str, int] = {}
+        for ks in people[:ROMA_VOTE_N]:
+            for k in sorted(ks):
+                votes[k] = votes.get(k, 0) + 1
+        top, n = None, 0
+        for k, v in votes.items():                      # first seen wins a tie (the rule as it was measured)
+            if v > n:
+                top, n = k, v
+        card = ref.by_note.get(((ident or {}).get('ruler') or {}).get('name'))
+        solo = top if top and (n >= ROMA_VOTE_SOLO or (card == top and n >= ROMA_VOTE_CARD)) else None
+        alts = []
+        for ks in people:
+            for k in sorted(ks):
+                if k not in alts:
+                    alts.append(k)
+        alts = [] if solo else alts[:ROMA_ALT_N]
+        shown = [solo] if solo else alts
+        dyn = None
+        gs = [ref.people[k].get('g') for k in shown if ref.people[k].get('g') in self.dynasties]
+        if gs:
+            g = max(set(gs), key=lambda x: (gs.count(x), -gs.index(x)))
+            if solo or gs.count(g) >= 2 or len(shown) == 1:
+                dyn = self._dynasty_info(g)
+        # date: the reference types of the people shown, among the first ROMA_VOTE_N
+        years = [(t.get('s'), t.get('e')) for i, ks in zip(order[:ROMA_VOTE_N], people[:ROMA_VOTE_N])
+                 for t in [ref.types[int(i)]] if set(ks) & set(shown) and t.get('s') is not None]
+        date = None
+        if years:
+            lo = min(y[0] for y in years)
+            hi = max((y[1] if y[1] is not None else y[0]) for y in years)
+            date = {'estimate': None, 'from': int(lo), 'to': int(hi)}
+        infos = [self._roma_person(ref, k) for k in alts]
+        new = None
+        if solo or alts or date:
+            new = {'level': 'ruler' if solo else 'dynasty' if dyn else 'date' if date else 'ruler',
+                   'basis': (ident or {}).get('basis'),
+                   'ruler': self._roma_person(ref, solo) if solo else None,
+                   'ruler_alternatives': [x['name'] for x in infos],
+                   'ruler_alternatives_tr': [x['name_tr'] for x in infos],
+                   'ruler_alternatives_en': [x['name_en'] for x in infos],
+                   'dynasty': dyn, 'mint': None, 'date': date, 'reverse': None, 'source': 'reference'}
+        refs = []
+        for i in order[:ROMA_LIST_N]:
+            c = min(_conf(float(p[int(i)])), UNVERIFIED_CAP)
+            if c < NEAR_MIN_CONF:
+                break
+            t = ref.types[int(i)]
+            names = [self._roma_person(ref, k) for k in t['k'] if k in ref.people]
+            refs.append({'ref': t['id'], 'title': t['ad'], 'authority': t.get('o'), 'denomination': t.get('b'),
+                         'material': t.get('m'), 'date_from': t.get('s'), 'date_to': t.get('e'),
+                         'portrait_tr': [x['name_tr'] for x in names], 'portrait_en': [x['name_en'] for x in names],
+                         'confidence': round(float(c), 4), 'url': ref.url + t['id'], 'rank': len(refs) + 1})
+        logger.info("roma: vote=%s %d/%d card=%s solo=%s alts=%s refs=%d" % (top, n, ROMA_VOTE_N, card, solo, alts, len(refs)))
+        return (new if new is not None else ident), refs
 
     def _ayirt_load(self):
         """ADR-012 data: (re)load when the file is new or its mtime changed. A broken file keeps the previous data and is
@@ -1305,6 +1441,26 @@ class RecognitionService:
                 matches, no_match, top = [], True, 0.0
                 is_tied, tied_ids = False, []
 
+            # Roma başvuru K: the reference fits at least as well as the catalogue -> outside the catalogue
+            roma_p, roma_fit = None, False
+            if (not verified and ranked and reason not in ('no_coin_detected', 'modern_coin')
+                    and os.path.exists(ROMA_FLAG)):
+                try:
+                    ref = self._roma_load()
+                    if ref is not None:
+                        roma_p = ref.score(obv['embs'] if obv else None, rev['embs'] if rev else None)
+                        s_ref, s_cat = float(roma_p.max()), float(ranked[0][1])
+                        roma_fit = (s_ref - s_cat) >= ROMA_K
+                        logger.info("roma: ref=%.4f cat=%.4f diff=%+.4f fit=%s reason=%s" % (
+                            s_ref, s_cat, s_ref - s_cat, roma_fit, reason))
+                        if roma_fit and reason != 'out_of_catalog':
+                            reason = 'out_of_catalog'
+                            matches, no_match, top = [], True, 0.0
+                            is_tied, tied_ids = False, []
+                except Exception as e:                  # optional layer: never fails the recognition
+                    logger.error("roma: scoring failed: %s" % e, exc_info=True)
+                    roma_p, roma_fit = None, False
+
             # AI4: nothing reached MIN_CONF -> still offer the closest candidates, separately
             near = []
             if no_match and reason not in ('no_coin_detected', 'modern_coin') \
@@ -1335,6 +1491,15 @@ class RecognitionService:
                     ident = self._lejant_ust(ident, obv, rev, verified)
                 except Exception as e:
                     logger.error("lejant: failed: %s" % e, exc_info=True)
+
+            # Roma başvuru: nearest reference types + the portrait named from them (see ROMA_FLAG)
+            reference = []
+            if roma_p is not None and roma_fit and reason == 'out_of_catalog' and _conf(float(roma_p.max())) >= MIN_CONF:
+                try:
+                    ident, reference = self._roma_card(ident, self._roma_load(), roma_p)
+                except Exception as e:                  # optional layer: never fails the recognition
+                    logger.error("roma: card failed: %s" % e, exc_info=True)
+                    reference = []
 
             # Faz 0 A1: the ruler the legend named reorders the shown candidates (unverified answers only). A tied group
             # may lose members past the limit to candidates of the named ruler: the legend tells them apart, the image
@@ -1410,6 +1575,7 @@ class RecognitionService:
                 'verified': bool(verified),
                 'near_matches': near,
                 'identification': ident,
+                'reference_matches': reference,         # Roma başvuru: nearest types outside the catalogue (or [])
                 'modern_coin': modern_coin,             # AI12: {country, unit, denomination, year} or None
                 'processing_time_ms': int((end - start).total_seconds() * 1000),
                 'ocr_extracted': None,
