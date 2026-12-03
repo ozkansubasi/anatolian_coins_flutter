@@ -258,6 +258,15 @@ SCOPE_FLAG = "/app/index/kapsam.on"
 # (delete = off, no restart). Report: NumisTR claudedocs/ai-yontem-degerlendirme-2026-12-03.md
 WIDE_FLAG = "/app/index/on_aday.on"
 WIDE_N = 10
+# ---- C3 (2026-12-03): the scope rule no longer withholds the candidates ----
+# Roman provincial seller photos (71 coins whose type IS in the catalog): the scope rule answered 'out_of_catalog' for 32
+# of them (45%); the right type was the first candidate for 16 and among the first five for 26. CN types sit in the index
+# with a single museum specimen, so the confidence stays below SCOPE_MAX even when the type is right (four other
+# families: 7 of 326 withheld). While SCOPE_NEAR_FLAG exists an 'out_of_catalog' answer keeps the reason and an empty
+# `matches`, but carries the closest candidates in `near_matches` exactly like a below-confidence answer (NEAR_N,
+# NEAR_MIN_CONF); the app lists them under "no certain match - closest candidates". Checked per request (delete = off,
+# no restart). Report: NumisTR claudedocs/ai-r2-roma-basvuru-dizini-2026-12-02.md "Ek ölçüm E · SONUÇ"
+SCOPE_NEAR_FLAG = "/app/index/kapsam_aday.on"
 # ---- Lejant + portre (2026-11-25): ruler card for unverified coins from the legend + a portrait head ----
 # The portrait side's coin crop is unwrapped along the rim and read with PP-OCRv5 (no text detection); a ruler word
 # (ANTONINVS, GETA, CONSTANTINVS ...) gives candidate persons and a linear portrait head (trained on the catalog's
@@ -1303,7 +1312,8 @@ class RecognitionService:
 
             # AI4: nothing reached MIN_CONF -> still offer the closest candidates, separately
             near = []
-            if no_match and reason not in ('no_coin_detected', 'modern_coin', 'out_of_catalog'):
+            if no_match and reason not in ('no_coin_detected', 'modern_coin') \
+                    and (reason != 'out_of_catalog' or os.path.exists(SCOPE_NEAR_FLAG)):       # C3
                 for a, d in ranked[:NEAR_N]:
                     conf = min(_conf(d), UNVERIFIED_CAP)
                     if conf < NEAR_MIN_CONF:
