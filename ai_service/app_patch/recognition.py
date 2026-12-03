@@ -249,6 +249,15 @@ AYIRT_PATH = "/app/index/ayirt_veri.json"
 # Checked per request while SCOPE_FLAG exists (delete = off).
 # Report: NumisTR claudedocs/ai-gercek-fb-seti-degerlendirme-2026-11-25.md
 SCOPE_FLAG = "/app/index/kapsam.on"
+# ---- C1 (2026-12-03): wider `matches` list ----
+# 326 labelled seller photos: the right type is among the first 20 candidates for 92% of them but in the 5 returned for
+# 73% only; ranks 6-10 hold another 12%. While WIDE_FLAG exists `matches` carries up to WIDE_N entries: same order, same
+# confidences, MIN_CONF kept, so the first TOP_N entries are exactly the candidates returned without the flag (snapshot
+# check 2026-12-03, 102 queries: first five, verification, reason and identification card identical; same latency).
+# `near_matches` stays at NEAR_N (weak candidates of out-of-catalogue coins are not multiplied). Checked per request
+# (delete = off, no restart). Report: NumisTR claudedocs/ai-yontem-degerlendirme-2026-12-03.md
+WIDE_FLAG = "/app/index/on_aday.on"
+WIDE_N = 10
 # ---- Lejant + portre (2026-11-25): ruler card for unverified coins from the legend + a portrait head ----
 # The portrait side's coin crop is unwrapped along the rim and read with PP-OCRv5 (no text detection); a ruler word
 # (ANTONINVS, GETA, CONSTANTINVS ...) gives candidate persons and a linear portrait head (trained on the catalog's
@@ -1177,7 +1186,8 @@ class RecognitionService:
 
             # A tied group must be shown whole: otherwise the record the photo actually
             # belongs to can be pushed past TOP_N by its own duplicates (measured).
-            limit = min(max(TOP_N, len(tied_ids)), TIE_MAX_SHOW) if is_tied else TOP_N
+            top_n = WIDE_N if os.path.exists(WIDE_FLAG) else TOP_N          # C1
+            limit = min(max(top_n, len(tied_ids)), TIE_MAX_SHOW) if is_tied else top_n
 
             def _basis(oc, rc):
                 """Which photo carries the candidate (AI4): a face well ahead of the other."""
