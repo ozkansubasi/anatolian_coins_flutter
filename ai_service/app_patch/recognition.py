@@ -97,11 +97,16 @@ META_PATH = "/app/index/metadata_dinov3.json"
 # Measured on Mac (scripts/ai1/, 150 pairs, pipeline identical to production: cos 1.00000):
 #   different coin of same type (B) degraded @5 32.0% -> 53.3%, clean @5 44.7% -> 72.0%;
 #   same photo degraded (A) @1 84.0% -> 92.0%; eval types fully held out: B deg @5 50-55%.
-PROJ_PATH = "/app/index/proj_W_ft1p.npy"      # None -> stock DINOv3 space (Faz D)
-ENCODER_CKPT = "/app/models/encoder_ft1_ep5.pt"   # fine-tuned (last 4 blocks, SupCon + phone-like aug)
-INDEX_PATH = "/app/index/coins_dinov3_ft1p.index" if PROJ_PATH else "/app/index/coins_dinov3_base.index"
-EMB_SCALE = 4.762                             # new ~= 4.762 * old - 3.8033 (percentile map, calib_ft1_ep5.json)
-DIST_LO, DIST_HI = (0.2442, 0.8632) if PROJ_PATH else (0.85, 0.98)   # cosine -> confidence
+PROJ_PATH = "/app/index/proj_W_ft3p.npy"      # None -> stock DINOv3 space (Faz D)
+# ft3 (2026-12-03): the ft1 recipe retrained on today's catalogue + the Rome reference images (20,583 classes).
+# Snapshot check (487 queries, every layer): right type in the first 5 candidates 245 -> 266 of 326 seller photos and
+# 54 -> 59 of 71 provincial ones, no wrong verification, same latency. The index vectors come from the 512 px copies
+# the encoder was trained on. Rollback = the previous file (ft1 files stay in place under their own names).
+# Report: NumisTR claudedocs/ai-ft3-veri-hacmi-2026-12-03.md
+ENCODER_CKPT = "/app/models/encoder_ft3_ep5.pt"   # fine-tuned (last 4 blocks, SupCon + phone-like aug)
+INDEX_PATH = "/app/index/coins_dinov3_ft3p.index" if PROJ_PATH else "/app/index/coins_dinov3_base.index"
+EMB_SCALE = 5.267                             # ft3 ~= 1.106 * ft1 - 0.039 (percentile map, kalibre_ft3.json); ft1 was 4.762
+DIST_LO, DIST_HI = (0.2311, 0.9157) if PROJ_PATH else (0.85, 0.98)   # cosine -> confidence (ft1: 0.2442, 0.8632)
 SEARCH_K = 200                  # raw FAISS hits per side before article dedup (Faz C: 60 -> 200)
 FUSION_MODE = 'exact'           # 'exact' (Faz C) | 'legacy' (Faz A: missing side skipped)
 TOP_N = 5                       # max results returned (fewer is fine)
@@ -210,7 +215,7 @@ ROT_FILL = (235, 235, 235)      # same as the background _segment paints
 # match is overwhelming, (B) both photos must also prefer the same face of the obverse photo's leading candidate.
 SAME_FACE_INLIERS = 50          # A: inliers between the two photos' coin crops
 SAME_FACE_INLIERS_SURE = 150    # A alone is enough from here on
-SAME_FACE_GAP = 0.10            # B: cosine by which each photo prefers that face over the other one
+SAME_FACE_GAP = 0.1106          # B (ft1: 0.10): cosine by which each photo prefers that face over the other one
 
 # ---- Hedef 2 (2026-10-09): what the photo still tells when the exact type is not verified ----
 # "No match" was the answer even when the portrait obviously showed, say, Marcus Aurelius (user). The nearest
@@ -249,15 +254,6 @@ AYIRT_PATH = "/app/index/ayirt_veri.json"
 # Checked per request while SCOPE_FLAG exists (delete = off).
 # Report: NumisTR claudedocs/ai-gercek-fb-seti-degerlendirme-2026-11-25.md
 SCOPE_FLAG = "/app/index/kapsam.on"
-# ---- C1 (2026-12-03): wider `matches` list ----
-# 326 labelled seller photos: the right type is among the first 20 candidates for 92% of them but in the 5 returned for
-# 73% only; ranks 6-10 hold another 12%. While WIDE_FLAG exists `matches` carries up to WIDE_N entries: same order, same
-# confidences, MIN_CONF kept, so the first TOP_N entries are exactly the candidates returned without the flag (snapshot
-# check 2026-12-03, 102 queries: first five, verification, reason and identification card identical; same latency).
-# `near_matches` stays at NEAR_N (weak candidates of out-of-catalogue coins are not multiplied). Checked per request
-# (delete = off, no restart). Report: NumisTR claudedocs/ai-yontem-degerlendirme-2026-12-03.md
-WIDE_FLAG = "/app/index/on_aday.on"
-WIDE_N = 10
 # ---- C3 (2026-12-03): the scope rule no longer withholds the candidates ----
 # Roman provincial seller photos (71 coins whose type IS in the catalog): the scope rule answered 'out_of_catalog' for 32
 # of them (45%); the right type was the first candidate for 16 and among the first five for 26. CN types sit in the index
@@ -275,7 +271,7 @@ SCOPE_NEAR_FLAG = "/app/index/kapsam_aday.on"
 # Facebook 17/17, VCoins 8/9, Facebook group set 23/24 (images not used for tuning: 5/5 after the NERO +
 # DRVSVS rule; 5/6 before). Checked per request while LEJANT_FLAG exists (delete = off).
 LEJANT_FLAG = "/app/index/lejant.on"
-LEJANT_BAS = "/app/index/hukumdar_bas.npz"
+LEJANT_BAS = "/app/index/hukumdar_bas_ft3.npz"
 LEJANT_MODEL = "/app/models/ocr/en_PP-OCRv5_mobile_rec"
 LEJANT_THREADS = 2
 # Second portrait head (2026-11-26, update 5): trained on the catalog obverse vectors + licensed Wikimedia Commons coin
@@ -294,8 +290,8 @@ LEJANT_THREADS = 2
 # Numerian), so the gate keeps the 881-photo head in its own optional file (missing -> the gate uses the second head).
 # Same phone set: names agreeing with the caption 108 -> 112, disagreeing 4 -> 3; earlier Facebook set 17/0 -> 18/1;
 # VCoins unchanged 19/1. Report: runbook 2026-11-25-ai-lejant-portre.md section 10.
-LEJANT_BAS2 = "/app/index/hukumdar_bas_commons.npz"
-LEJANT_KAPI_BAS = "/app/index/hukumdar_bas_kapi.npz"
+LEJANT_BAS2 = "/app/index/hukumdar_bas_commons_ft3.npz"
+LEJANT_KAPI_BAS = "/app/index/hukumdar_bas_kapi_ft3.npz"
 PORTRE_KAPI_FLAG = "/app/index/portre_kapi.on"
 SCOPE_MAX = 0.42
 AYIRT_FLAG = "/app/index/ayirt.on"
@@ -307,13 +303,13 @@ AYIRT_FLAG = "/app/index/ayirt.on"
 # Plan: NumisTR claudedocs/ai-veri-kolu-faz0-plan-2026-12-01.md "Ölçüm A1". Checked per request; off = old behaviour.
 SUZGEC_FLAG = os.environ.get("NUMISTR_SUZGEC_FLAG", "/app/index/hukumdar_suzgec.on")
 SUZGEC_K = 20
-HIER_T = 0.05
+HIER_T = 0.0553                 # ft1: 0.05
 BASIS_K = 20                    # rows looked at to tell which photo is the portrait (obverse) side
-RULER_K, RULER_SHARE, RULER_MIN_COS = 10, 0.70, 0.60
-DYN_K, DYN_SHARE, DYN_MIN_COS = 30, 0.70, 0.50        # obverse rows only
-MINT_K, MINT_SHARE, MINT_MIN_COS = 10, 0.80, 0.55     # obverse rows only
+RULER_K, RULER_SHARE, RULER_MIN_COS = 10, 0.70, 0.625     # ft1: 0.60
+DYN_K, DYN_SHARE, DYN_MIN_COS = 30, 0.70, 0.514       # obverse rows only (ft1: 0.50)
+MINT_K, MINT_SHARE, MINT_MIN_COS = 10, 0.80, 0.569    # obverse rows only (ft1: 0.55)
 DATE_K, DATE_MAX_SPAN = 20, 100
-DATE_MIN_COS = 0.50             # catalog-like photos are 88-90% right even below this, but the one real
+DATE_MIN_COS = 0.514            # (ft1: 0.50) catalog-like photos are 88-90% right even below this, but the one real
                                 # out-of-catalog coin (cos 0.45-0.48) got a date ~300 years off -> cautious floor
 REV_N = 3                       # ruler's types closest to the other face (stage 2)
 
@@ -1195,8 +1191,7 @@ class RecognitionService:
 
             # A tied group must be shown whole: otherwise the record the photo actually
             # belongs to can be pushed past TOP_N by its own duplicates (measured).
-            top_n = WIDE_N if os.path.exists(WIDE_FLAG) else TOP_N          # C1
-            limit = min(max(top_n, len(tied_ids)), TIE_MAX_SHOW) if is_tied else top_n
+            limit = min(max(TOP_N, len(tied_ids)), TIE_MAX_SHOW) if is_tied else TOP_N
 
             def _basis(oc, rc):
                 """Which photo carries the candidate (AI4): a face well ahead of the other."""
