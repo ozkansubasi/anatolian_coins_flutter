@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../l10n/app_localizations.dart';
 import '../../prokit_ui/numistr_colors.dart';
 import '../../core/coin_format.dart';
@@ -349,7 +350,11 @@ class _ProkitRecognitionResultsScreenState
     final showIdent = uncertain && ident != null && ident.level != 'type' && ident.hasContent;
     // M28: günümüz Türk parası — antik aday gösterilmez, sunucu zaten boş liste döner.
     if (results.isModernCoin) return _buildModernCoin(l10n, results.modernCoin);
-    if (matches.isEmpty && !showIdent) return _buildNoResults(l10n, results.noMatchReason, results.sameFace);
+    // Roma başvuru: katalogda aday kalmasa da katalog dışındaki en yakın tipler gösterilir.
+    final references = uncertain ? results.referenceMatches : const <ReferenceMatch>[];
+    if (matches.isEmpty && !showIdent && references.isEmpty) {
+      return _buildNoResults(l10n, results.noMatchReason, results.sameFace);
+    }
 
     final t = context.numText;
     final c = context.numColors;
@@ -408,8 +413,29 @@ class _ProkitRecognitionResultsScreenState
                   _IdentificationCard(ident: ident, l10n: l10n),
                   const SizedBox(height: 16),
                 ],
+                if (references.isNotEmpty) ...[
+                  Text(l10n.translate('reference_title'), style: t.section),
+                  const SizedBox(height: 6),
+                  Text(l10n.translate('reference_desc'), style: t.caption),
+                  const SizedBox(height: 10),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: c.card,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: c.border),
+                    ),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < references.length; i++)
+                          ReferenceTypeRow(item: references[i], l10n: l10n, last: i == references.length - 1),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 if (matches.isNotEmpty) ...[
-                  Text(l10n.translate('near_candidates'), style: t.section),
+                  Text(l10n.translate(references.isNotEmpty ? 'near_candidates_catalog' : 'near_candidates'),
+                      style: t.section),
                   const SizedBox(height: 10),
                   Container(
                     decoration: BoxDecoration(
@@ -859,6 +885,65 @@ class _CandidateRow extends StatelessWidget {
   }
 }
 
+/// Katalog dışındaki başvuru tipi satırı (Roma başvuru): RIC etiketi + portre · birim · tarih. Katalog kaydı
+/// olmadığı için ayrıntı sayfası açılmaz; dokununca kaynağın (OCRE) sayfası tarayıcıda açılır. Görsel ve
+/// benzerlik yüzdesi gösterilmez (doğrulanmamış adaylarla aynı kural). Test edilebilsin diye açık sınıf.
+class ReferenceTypeRow extends StatelessWidget {
+  final ReferenceMatch item;
+  final AppLocalizations l10n;
+  final bool last;
+  const ReferenceTypeRow({super.key, required this.item, required this.l10n, required this.last});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.numColors;
+    final t = context.numText;
+    final en = l10n.locale.languageCode == 'en';
+    final meta = [
+      item.portrait(en),
+      item.denomination,
+      CoinFormat.dateRange(item.dateFrom, item.dateTo, l10n),
+    ].whereType<String>().where((x) => x.isNotEmpty).join(' · ');
+    final url = item.url;
+    return InkWell(
+      onTap: url == null
+          ? null
+          : () async {
+              final uri = Uri.tryParse(url);
+              if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+            },
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+        decoration: BoxDecoration(
+          border: last ? null : Border(bottom: BorderSide(color: c.divider)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.menu_book_outlined, color: c.accent, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(item.title, style: t.value, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  if (meta.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(meta, style: t.caption, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  ],
+                ],
+              ),
+            ),
+            if (url != null) ...[
+              const SizedBox(width: 8),
+              Icon(Icons.open_in_new, color: c.textMuted, size: 18),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Boş / hata durumu: ikon, başlık, açıklama, eylemler.
 class _StateMessage extends StatelessWidget {
   final IconData icon;
@@ -1005,6 +1090,9 @@ class _IdentificationCard extends StatelessWidget {
             // Doğrulanmış tipte dönem kesin: "muhtemel" denmez.
             block(Icons.account_balance_outlined, l10n.translate(isType ? 'ident_title_dynasty_type' : 'ident_title_dynasty'),
                 dynasty, dynastySub),
+          // Hanedan söylenemiyorsa (adaylar farklı dönemlerden) olası hükümdarlar kendi satırında.
+          if (!isType && name == null && dynasty == null && alts.isNotEmpty)
+            block(Icons.people_outline, l10n.translate('ident_title_possible_rulers'), alts.join(', ')),
           if (!isType && ident.mint != null)
             block(Icons.place_outlined, l10n.translate('ident_title_mint'), CoinFormat.titleCase(ident.mint!)),
           if (!isType && date != null)

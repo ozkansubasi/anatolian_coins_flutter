@@ -342,6 +342,10 @@ class RecognitionResponse {
   /// Türk parasının okunabilen bilgisi. null = kapı kapalı ya da sunucu göndermiyor.
   final ModernCoin? modernCoin;
 
+  /// Roma başvuru (2026-12): sikke katalogda yokken katalog dışındaki en yakın tipler (Roma darphanesi
+  /// RIC tipleri, kaynak OCRE). Boş = sunucu göndermiyor ya da öneri yok.
+  final List<ReferenceMatch> referenceMatches;
+
   bool get isModernCoin => noMatchReason == 'modern_coin';
 
   RecognitionResponse({
@@ -357,6 +361,7 @@ class RecognitionResponse {
     this.nearMatches = const [],
     this.identification,
     this.modernCoin,
+    this.referenceMatches = const [],
   });
 
   /// Convenience getter for remaining scans (backward compatibility)
@@ -397,6 +402,10 @@ class RecognitionResponse {
           .toList(),
       identification: CoinIdentification.tryParse(data['identification']),
       modernCoin: ModernCoin.tryParse(data['modern_coin']),
+      referenceMatches: (data['reference_matches'] as List<dynamic>? ?? [])
+          .map(ReferenceMatch.tryParse)
+          .whereType<ReferenceMatch>()
+          .toList(),
     );
   }
 }
@@ -515,7 +524,11 @@ class CoinIdentification {
   /// Bilgi kartı gösterilecek mi: doğrulanmış tipte yalnız hükümdar/dönem notu varsa.
   bool get hasContent => level == 'type'
       ? (rulerName != null || dynastyNameTr != null)
-      : (rulerName != null || dynastyNameTr != null || mint != null || dateFrom != null);
+      : (rulerName != null ||
+          dynastyNameTr != null ||
+          mint != null ||
+          dateFrom != null ||
+          rulerAlternatives.isNotEmpty);
 }
 
 /// Coin match result model
@@ -767,6 +780,65 @@ class RecognitionController extends StateNotifier<AsyncValue<RecognitionResponse
       sides: sides,
       modernCoin: r.modernCoin != null,
       topConfidence: r.matches.isEmpty ? null : r.matches.first.confidence,
+    );
+  }
+}
+
+/// Katalog dışındaki bir başvuru tipi (Roma başvuru, 2026-12): sikke katalogda yokken "en yakın Roma
+/// imparatorluk tipleri" listesinin satırı. Katalog kaydı değildir: uygulamada ayrıntı sayfası yoktur,
+/// [url] kaynağın (OCRE) kendi sayfasıdır. Görsel taşımaz.
+class ReferenceMatch {
+  final String ref;
+  final String title;
+  final String? authority, denomination, material;
+  final int? dateFrom, dateTo;
+  final List<String> portraitTr, portraitEn;
+  final double? confidence;
+  final String? url;
+
+  const ReferenceMatch({
+    required this.ref,
+    required this.title,
+    this.authority,
+    this.denomination,
+    this.material,
+    this.dateFrom,
+    this.dateTo,
+    this.portraitTr = const [],
+    this.portraitEn = const [],
+    this.confidence,
+    this.url,
+  });
+
+  /// Portre adı (dile göre); yoksa otorite.
+  String? portrait(bool en) {
+    final names = en ? portraitEn : portraitTr;
+    return names.isNotEmpty ? names.join(', ') : authority;
+  }
+
+  /// Bozuk ya da başlıksız satır null döner (liste o satırı atlar).
+  static ReferenceMatch? tryParse(dynamic raw) {
+    if (raw is! Map) return null;
+    final j = Map<String, dynamic>.from(raw);
+    final ref = j['ref'];
+    final title = j['title'];
+    if (ref is! String || ref.isEmpty || title is! String || title.isEmpty) return null;
+    String? str(dynamic v) => v is String && v.isNotEmpty ? v : null;
+    List<String> strs(dynamic v) => v is List ? v.whereType<String>().where((x) => x.isNotEmpty).toList() : const [];
+    final url = str(j['url']);
+    return ReferenceMatch(
+      ref: ref,
+      title: title,
+      authority: str(j['authority']),
+      denomination: str(j['denomination']),
+      material: str(j['material']),
+      dateFrom: (j['date_from'] as num?)?.toInt(),
+      dateTo: (j['date_to'] as num?)?.toInt(),
+      portraitTr: strs(j['portrait_tr']),
+      portraitEn: strs(j['portrait_en']),
+      confidence: (j['confidence'] as num?)?.toDouble(),
+      // Yalnız http(s) adresi açılır.
+      url: url != null && (url.startsWith('https://') || url.startsWith('http://')) ? url : null,
     );
   }
 }
