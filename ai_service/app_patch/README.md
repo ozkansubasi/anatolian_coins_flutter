@@ -15,3 +15,12 @@
   yüklenir, dosya değişince sonraki istekte kendiliğinden yeniden yüklenir → **atomik `mv` ile koy, restart gerekmez**; bozuk dosyada
   önceki veri kalır). Katman **bayrak dosyasıyla** açılır: `/opt/ai_service/index/ayirt.on` (her istekte bakılır;
   silmek = kapatmak, restart gerekmez). Şemada `CoinMatch.distinguish`. Joomla `formatResults` adayı olduğu gibi geçirir.
+- **AI17 dünya paraları kapısı (2026-12-06, ADR-014):** Türk parası kuralı açmadıysa aynı okumalar (ek OCR yok)
+  `dunya_kural.py` ile değerlendirilir (`modern_kapi.kontrol2`). `dunya_kural.py` → container İÇİNDE
+  `/app/app/services/dunya_kural.py` (mount değil, `docker cp`); ana depodaki `scripts/ai_eval/modern_kapi/dunya_kural.py`
+  dosyasının **birebir kopyasıdır** (kuralı önce orada ölç; eşitlik `dunya_esdeger.py`, yerel sınama `dunya_kapi_yerel_sinama.py`).
+  İki bayrak dosyası (her istekte bakılır, restart gerekmez): `/opt/ai_service/index/world_gate.on` (adlı düzey: ülke / para ailesi
+  yazıdan ya da yıl + kısa ülke işaretinden) ve `/opt/ai_service/index/world_gate_possible.on` (olası düzey: yalnız yalın yıl;
+  adlı düzey açıkken geçerli). Yanıt: adlıda `no_match_reason=out_of_catalog` + adaysız + `world_coin`; olasıda yanıtın gerisi
+  değişmez, yalnız `world_coin` eklenir. Şema alanı `world_coin` (`api_schemas_recognition.py`, `docker cp`).
+

@@ -16,6 +16,13 @@ Korumalar (ADR-009 K1):
     eklemek kanıtı yalnız artırır → kısmi okuma ölçülen kuraldan daha fazla yanlış alarm üretemez)
   * hiçbir hata tanımayı düşürmez: `kontrol` istisna fırlatmaz (fail-open → çağıran bugünkü yanıtı döner)
 Gizlilik: görsel ve OCR metni saklanmaz / loglanmaz; log yalnız kanıt anahtar sözcükleri, geçiş sayısı ve süre.
+
+AI17 / ADR-014 (2026-12-06) — dünya paraları kapısı: Türk parası kuralı açmadıysa AYNI okumalar (ek OCR yok)
+`dunya_kural.karar_dunya_v2` ile değerlendirilir (`kontrol2`). İki düzey, iki ayrı bayrak:
+  * adlı  (DUNYA_FLAG): ülke ya da para ailesi yazıyla ya da "yıl + kısa ülke işareti" ile belirlendi
+  * olası (DUNYA_OLASI_FLAG, adlı açıkken): yalnız yalın yıl iki okumada görüldü → ülkesiz "güncel para olabilir"
+Bayrak yokken `kontrol2` eski `kontrol` ile aynı işi yapar ve ikinci değeri hep None döner. Kuralı burada değiştirme:
+`dunya_kural.py` ölçüm betiğindeki dosyanın birebir kopyasıdır (scripts/ai_eval/modern_kapi/; eşitlik dunya_esdeger.py).
 """
 import logging
 import os
@@ -24,7 +31,7 @@ import sys
 import threading
 import time
 import unicodedata
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -32,6 +39,9 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 FLAG = "/app/index/modern_gate.on"            # host: /opt/ai_service/index/modern_gate.on
+DUNYA_FLAG = "/app/index/world_gate.on"                 # AI17 adlı düzey (host: /opt/ai_service/index/world_gate.on)
+DUNYA_OLASI_FLAG = "/app/index/world_gate_possible.on"  # AI17 olası düzey (yalnız yalın yıl); adlı düzey açıkken geçerli
+GECIS_ADI = ("polar", "polar180", "flat")               # _gecisler sırası = ölçüm kayıtlarındaki (olc.py) anahtarlar
 PYLIB = os.environ.get("MODERN_GATE_PYLIB", "/opt/pylib_ocr")   # rapidocr_onnxruntime==1.4.4 (sürüm sabit)
 BUDGET_S = 4.0                  # kapının toplam süresi (motor yüklemesi hariç)
 LOCK_WAIT_S = 2.0               # tek uçuş kilidi için bekleme
@@ -42,6 +52,10 @@ try:
     from rapidfuzz import fuzz
 except ImportError:             # canlı imajda var; yoksa aynı ölçüyü veren yedek
     fuzz = None
+
+
+dunya_kural = None              # AI17: bayrak dosyası yokken hiç yüklenmez (tembel; bkz. _dunya_modulu)
+_dunya_hata = False
 
 
 # ---------------------------------------------------------------------------------------------
@@ -270,36 +284,90 @@ def _gecisler(bgr):
     yield cv2.resize(crop, None, fx=s, fy=s, interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_CUBIC)
 
 
-def kontrol(yuzler) -> Optional[Dict[str, Any]]:
-    """yuzler: [ön yüz BGR, arka yüz BGR] (None'lar atlanır). Modern Türk parasıysa
-    {'country': 'TR', 'unit', 'denomination', 'year'} (okunamayan alan None), değilse / atlanırsa None. İstisna fırlatmaz.
+def _dunya_modulu():
+    """dunya_kural modülü (ilk ihtiyaçta yüklenir; yüklenemezse dünya kapısı süreç boyunca kapalı)."""
+    global dunya_kural, _dunya_hata
+    if dunya_kural is None and not _dunya_hata:
+        try:
+            try:
+                from app.services import dunya_kural as m
+            except ImportError:
+                import dunya_kural as m
+            dunya_kural = m
+        except Exception as e:
+            _dunya_hata = True
+            logger.error("AI17 dünya kapısı: dunya_kural yüklenemedi, kapı kapalı: %s" % e, exc_info=True)
+    return dunya_kural
 
-    Bir yüzde karar "modern" çıkınca o yüzün kalan geçişleri bütçe içinde tamamlanır (değer / yıl için: hemen durmak
-    yılı verilebilen açılışları 118'den 55'e düşürüyordu), öteki yüze geçilmez.
+
+def dunya_etkin() -> bool:
+    return os.environ.get("WORLD_GATE", "0") == "1" or os.path.exists(DUNYA_FLAG)
+
+
+def dunya_olasi_etkin() -> bool:
+    return os.environ.get("WORLD_GATE_POSSIBLE", "0") == "1" or os.path.exists(DUNYA_OLASI_FLAG)
+
+
+def _dunya(kayitlar, t0) -> Optional[Dict[str, Any]]:
+    """AI17: yüz başına geçiş geçiş okumalar -> world_coin sözlüğü ya da None. İstisna fırlatmaz."""
+    try:
+        m = _dunya_modulu()
+        if m is None:
+            return None
+        v = m.karar_dunya_v2(kayitlar)
+        duzey = v["duzey"]
+        if duzey == "olasi" and not dunya_olasi_etkin():
+            duzey = None
+        logger.info("AI17 dünya kapısı: duzey=%s ulke=%s aile=%s kanit=%s %d ms" % (
+            duzey or "-", v["ulke"] or "-", v["aile"] or "-", ",".join(str(k) for k in v["kanit"]) or "-",
+            int(1000 * (time.time() - t0))))
+        if duzey is None:
+            return None
+        return {"level": "named" if duzey == "adli" else "possible", "country": v["ulke"],
+                "family": m.AILE_ADI.get(v["aile"]), "unit": v["birim"], "denomination": v["deger"], "year": v["yil"]}
+    except Exception as e:                                  # kapı isteğe bağlı: tanımayı asla düşürmez
+        logger.error("AI17 dünya kapısı başarısız: %s" % e, exc_info=True)
+        return None
+
+
+def kontrol2(yuzler) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """yuzler: [ön yüz BGR, arka yüz BGR] (None'lar atlanır). -> (modern_coin, world_coin). İstisna fırlatmaz.
+
+    modern_coin: modern Türk parasıysa {'country': 'TR', 'unit', 'denomination', 'year'} (okunamayan alan None), değilse None.
+    world_coin (AI17): Türk parası değilse ve dünya kapısı açıksa
+      {'level': 'named' | 'possible', 'country', 'family', 'unit', 'denomination', 'year'}; açılmadıysa / kapalıysa None.
+
+    Bir yüzde karar "modern" (Türk) çıkınca o yüzün kalan geçişleri bütçe içinde tamamlanır (değer / yıl için: hemen
+    durmak yılı verilebilen açılışları 118'den 55'e düşürüyordu), öteki yüze geçilmez. Dünya kuralı ek OCR çalıştırmaz:
+    Türk kuralı için zaten okunmuş metni değerlendirir.
     """
     try:
         if not etkin():
-            return None
+            return None, None
         motor = _motor_al()
         if motor is None:
-            return None
+            return None, None
         if not _calis_kilit.acquire(timeout=LOCK_WAIT_S):
             logger.warning("AI12 modern kapı: meşgul, atlandı")
-            return None
+            return None, None
         try:
             t0 = time.time()
             hepsi, gecis, modern, bitti = [], 0, False, "tamam"
+            kayitlar = []                                   # AI17: yüz başına {"polar", "polar180", "flat"}
             for bgr in yuzler:
                 if bgr is None:
                     continue
-                yuz = []
-                for img in _gecisler(bgr):
+                yuz, kayit = [], {"polar": [], "polar180": [], "flat": []}
+                for i, img in enumerate(_gecisler(bgr)):
                     if time.time() - t0 > BUDGET_S:
                         bitti = "butce"
                         break
-                    yuz += _oku(motor, img)
+                    okunan = _oku(motor, img)
+                    yuz += okunan
+                    kayit[GECIS_ADI[i]] = okunan
                     gecis += 1
                 hepsi += yuz
+                kayitlar.append(kayit)
                 # karar yüz başına (ölçülen birim: tek görsel); değer / yıl iki yüzün metninden birlikte
                 modern = karar(yuz)["modern"]
                 if modern or bitti == "butce":
@@ -308,11 +376,16 @@ def kontrol(yuzler) -> Optional[Dict[str, Any]]:
             logger.info("AI12 modern kapı: modern=%s kanit=%s gecis=%d %s %d ms" % (
                 modern, ",".join(sorted({str(k[1]) for k in d["kanit"] if k[0] != "zayif"})) or "-",
                 gecis, bitti, int(1000 * (time.time() - t0))))
-            if not modern:
-                return None
-            return {"country": "TR", "unit": d["birim"], "denomination": d["deger"], "year": d["yil"]}
+            if modern:
+                return {"country": "TR", "unit": d["birim"], "denomination": d["deger"], "year": d["yil"]}, None
+            return None, (_dunya(kayitlar, t0) if dunya_etkin() else None)
         finally:
             _calis_kilit.release()
     except Exception as e:                                  # kapı isteğe bağlı: tanımayı asla düşürmez
         logger.error("AI12 modern kapı başarısız: %s" % e, exc_info=True)
-        return None
+        return None, None
+
+
+def kontrol(yuzler) -> Optional[Dict[str, Any]]:
+    """Yalnız Türk parası sonucu (AI12 sözleşmesi; eski çağıranlar için). Bkz. kontrol2."""
+    return kontrol2(yuzler)[0]

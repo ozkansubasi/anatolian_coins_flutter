@@ -1250,6 +1250,7 @@ class RecognitionService:
     def _rotation_pass(self, resp, obv, rev, rev_in, same_face, metal, weight_g, diameter_mm, exclude, start):
         """AI14: -> the second-pass answer when it verified a candidate (ROT_ADOPT), else `resp` untouched."""
         if resp.get('verified') or resp.get('modern_coin') or resp.get('method') == 'stub' \
+                or (resp.get('world_coin') or {}).get('level') == 'named' \
                 or resp.get('no_match_reason') in ('no_coin_detected', 'low_detail_surface', 'modern_coin'):
             return resp
         if (datetime.utcnow() - start).total_seconds() > ROT_MAX_ELAPSED:
@@ -1424,14 +1425,28 @@ class RecognitionService:
             # coin (legend OCR)? Never on a verified match, so a false alarm (0 / 2,359 ancient photos measured) can at
             # worst hide a "may not be certain" candidate below MODERN_UNVERIFIED_MAX. When it fires the ancient
             # candidates and the identification card are withheld (wrong information for a modern coin).
-            modern_coin = None
+            modern_coin, world_coin = None, None
             if modern_gate and modern_kapi is not None and (no_match or (not verified and top < MODERN_UNVERIFIED_MAX)):
-                modern_coin = modern_kapi.kontrol(
-                    [s['vraw'] if s.get('vraw') is not None else s['vimg'] for s in (obv, rev) if s is not None])
+                faces = [s['vraw'] if s.get('vraw') is not None else s['vimg'] for s in (obv, rev) if s is not None]
+                if hasattr(modern_kapi, 'kontrol2'):        # AI17: the same reading also answers "another country's coin?"
+                    modern_coin, world_coin = modern_kapi.kontrol2(faces)
+                else:
+                    modern_coin = modern_kapi.kontrol(faces)
                 if modern_coin:
                     reason = 'modern_coin'
                     matches, no_match, top = [], True, 0.0
                     is_tied, tied_ids = False, []
+
+            # AI17 / ADR-014: a modern coin of another country, NAMED from its legend (country or currency family) ->
+            # the ancient candidates, the near list and the cards are withheld, as for a modern Turkish coin. The
+            # reason is one the published apps already explain ('out_of_catalog': "the catalogue covers only coins
+            # struck at ancient mints ..."); the details travel in `world_coin`. The 'possible' level (a bare year,
+            # nothing else) changes NOTHING in the answer - it only adds the hint for apps that know the field.
+            world_named = bool(world_coin) and world_coin.get('level') == 'named'
+            if world_named:
+                reason = 'out_of_catalog'
+                matches, no_match, top = [], True, 0.0
+                is_tied, tied_ids = False, []
 
             # Kapsam: an unverified weak candidate list is withheld; the coin is most likely outside the catalog
             if (not modern_coin and verify_ran and matches and not verified and top < SCOPE_MAX
@@ -1443,7 +1458,7 @@ class RecognitionService:
 
             # Roma başvuru K: the reference fits at least as well as the catalogue -> outside the catalogue
             roma_p, roma_fit = None, False
-            if (not verified and ranked and reason not in ('no_coin_detected', 'modern_coin')
+            if (not verified and ranked and reason not in ('no_coin_detected', 'modern_coin') and not world_named
                     and os.path.exists(ROMA_FLAG)):
                 try:
                     ref = self._roma_load()
@@ -1463,7 +1478,7 @@ class RecognitionService:
 
             # AI4: nothing reached MIN_CONF -> still offer the closest candidates, separately
             near = []
-            if no_match and reason not in ('no_coin_detected', 'modern_coin') \
+            if no_match and reason not in ('no_coin_detected', 'modern_coin') and not world_named \
                     and (reason != 'out_of_catalog' or os.path.exists(SCOPE_NEAR_FLAG)):       # C3
                 for a, d in ranked[:NEAR_N]:
                     conf = min(_conf(d), UNVERIFIED_CAP)
@@ -1482,7 +1497,7 @@ class RecognitionService:
 
             # Hedef 2: what the photo still tells (never for a frame without a coin)
             ident = None
-            if reason not in ('no_coin_detected', 'modern_coin'):
+            if reason not in ('no_coin_detected', 'modern_coin') and not world_named:
                 try:
                     ident = self._identify(obv, rev, matches, exclude)
                 except Exception as e:                  # optional layer: never fails the recognition
@@ -1577,6 +1592,7 @@ class RecognitionService:
                 'identification': ident,
                 'reference_matches': reference,         # Roma başvuru: nearest types outside the catalogue (or [])
                 'modern_coin': modern_coin,             # AI12: {country, unit, denomination, year} or None
+                'world_coin': world_coin,               # AI17: {level, country, family, unit, denomination, year} or None
                 'processing_time_ms': int((end - start).total_seconds() * 1000),
                 'ocr_extracted': None,
                 'no_match': no_match,

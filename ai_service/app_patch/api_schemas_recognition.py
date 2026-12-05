@@ -86,6 +86,13 @@ class RecognitionResponse(BaseModel):
     modern_coin: Optional[Dict[str, Any]] = Field(
         None, description="no_match_reason=modern_coin: the photo is a modern Turkish coin (legend OCR) - {country, unit "
                           "lira|kurus|null, denomination|null, year|null}; information only, no authenticity or value claim")
+    # AI17 / ADR-014 (2026-12-06)
+    world_coin: Optional[Dict[str, Any]] = Field(
+        None, description="A modern coin of another country (legend OCR) - {level named|possible, country ISO-2|null, "
+                          "family euro|dollar_cent|british_crown|null, unit|null, denomination|null, year|null}. "
+                          "named: country or currency family read from the legend; the answer is then no_match with "
+                          "no_match_reason=out_of_catalog and no candidates. possible: only a bare year was read twice; "
+                          "the rest of the answer is unchanged. Information only, no authenticity or value claim")
     # Roma başvuru (2026-12-04): the service has returned this since 82f395f, but without a schema field FastAPI dropped it
     reference_matches: List[Dict[str, Any]] = Field(
         default_factory=list,
