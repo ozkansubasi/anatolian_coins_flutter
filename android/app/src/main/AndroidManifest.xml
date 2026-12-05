@@ -17,6 +17,11 @@
 	     Play Install Referrer (BIND_GET_INSTALL_REFERRER_SERVICE) reklam kimliği değil, kalır. -->
 	<uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove"/>
 	<uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove"/>
+	<!-- Mikrofon YOK (5 Ara 2026): camera_android_camerax, sesli video çekimi için RECORD_AUDIO iznini her
+	     uygulamaya ekliyor. Uygulama ses kaydetmez: tanıma kamerası `enableAudio: false` ile açılır
+	     (prokit_camera_screen.dart) ve eklenti o durumda yalnız CAMERA iznini ister.
+	     Sesli video çekimi eklenirse bu satır kaldırılır. -->
+	<uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
 	<uses-feature android:name="android.hardware.camera" android:required="false"/>
 	<uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
 	<!-- camera_android_camerax, camera.any'yi zorunlu bildiriyor: kamerasız 117 cihaz (tablet/Chromebook)
