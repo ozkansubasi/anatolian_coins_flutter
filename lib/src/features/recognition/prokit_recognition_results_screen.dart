@@ -22,6 +22,115 @@ import '../settings/settings_provider.dart';
 /// Tarama bekleme metni. Sunucu ilk turda doğrulayamazsa sikkeyi farklı açılarla yeniden arar (AI14,
 /// doğrulanmayan tarama ~14 sn); yanıt tek parça geldiği için geçiş süreye bağlıdır: ilk turda
 /// doğrulanan tarama genelde bu süreden önce biter ve ikinci metni görmez.
+/// Belirsiz (doğrulanmamış) sonuçta ekranın bölümleri.
+enum UncertainSection { referenceLead, references, catalogBand, scopeNote, identification, candidates }
+
+/// Belirsiz sonuçta bölümlerin sırası (kullanıcı kararı, 6 Ara 2026; pano NT-261206-143455k9).
+///
+/// Tarama birkaç koldan aranır. Sonuç başka koldan (Roma imparatorluk tipleri) geldiyse İLK mesaj odur; kendi
+/// kataloğumuzda eşleşme olmadığı rozetle söylenir ve dönem kartı listeden SONRA gelir. Eski düzen her durumda
+/// "Kesin eşleşme bulunamadı" uyarısıyla açılıyordu: listenin ilk sırasında doğru tip dururken ilk izlenim
+/// "tanıyamadı" oluyordu. Başka koldan sonuç yoksa mesaj katalogundur ("Anatolian Coins kataloğunda eşleşme yok").
+List<UncertainSection> uncertainSections({
+  required bool hasReferences,
+  required bool outOfCatalog,
+  required bool hasIdent,
+  required bool hasCandidates,
+}) =>
+    [
+      if (hasReferences) ...[
+        UncertainSection.referenceLead,
+        UncertainSection.references,
+      ] else ...[
+        UncertainSection.catalogBand,
+        if (outOfCatalog) UncertainSection.scopeNote,
+      ],
+      if (hasIdent) UncertainSection.identification,
+      if (hasCandidates) UncertainSection.candidates,
+    ];
+
+/// Üst şeritteki özet satırı ("Taradığınız sikke"nin altı): sonuç hangi koldan geldiyse onu söyler.
+String scanSummary(AppLocalizations l10n, {required bool uncertain, required int matches, required int references}) {
+  if (references > 0) {
+    return references == 1
+        ? l10n.translate('reference_count_one')
+        : l10n.translate('reference_count', params: {'n': '$references'});
+  }
+  if (matches == 0) return l10n.translate('no_catalog_match');
+  return l10n.translate(uncertain ? 'near_candidates_count' : 'possible_matches', params: {'n': '$matches'});
+}
+
+/// İlk mesaj, sonuç Roma imparatorluk kolundan geldiğinde: bilgi bandı + "kataloğumuzda eşleşme yok" rozeti.
+/// Uyarı rengi kullanılmaz (başarısızlık değil); renkler uygulamanın altın tonlarıdır.
+class ReferenceLead extends StatelessWidget {
+  final AppLocalizations l10n;
+  const ReferenceLead({super.key, required this.l10n});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.numText;
+    final c = context.numColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: numPrimary.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.menu_book_outlined, color: c.accent, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(l10n.translate('reference_found'), style: t.value.copyWith(color: c.text)),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: c.border),
+          ),
+          child: Text(l10n.translate('no_catalog_match'), style: t.caption),
+        ),
+      ],
+    );
+  }
+}
+
+/// Başka koldan sonuç yokken ilk mesaj: kendi kataloğumuzda eşleşme yok (altında en yakın adaylar listelenir).
+class NoCatalogMatchBand extends StatelessWidget {
+  final AppLocalizations l10n;
+  const NoCatalogMatchBand({super.key, required this.l10n});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.numText;
+    final c = context.numColors;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: numWarning.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.help_outline, color: numWarning, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(l10n.translate('no_catalog_match'), style: t.value.copyWith(color: c.text)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class ScanProgressMessage extends StatefulWidget {
   const ScanProgressMessage({super.key});
 
@@ -343,6 +452,68 @@ class _ProkitRecognitionResultsScreenState
 
   // --- Sonuçlar --------------------------------------------------------------
 
+  /// Belirsiz sonuçtaki bir bölümün parçacıkları (sıra: `uncertainSections`).
+  List<Widget> _uncertainSection(UncertainSection section, AppLocalizations l10n,
+      {required CoinIdentification? ident,
+      required List<ReferenceMatch> references,
+      required List<CoinMatch> matches}) {
+    final t = context.numText;
+    final c = context.numColors;
+    BoxDecoration listBox() => BoxDecoration(
+          color: c.card,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: c.border),
+        );
+    switch (section) {
+      case UncertainSection.referenceLead:
+        return [ReferenceLead(l10n: l10n), const SizedBox(height: 12)];
+      case UncertainSection.references:
+        return [
+          Container(
+            decoration: listBox(),
+            child: Column(
+              children: [
+                for (var i = 0; i < references.length; i++)
+                  ReferenceTypeRow(item: references[i], l10n: l10n, last: i == references.length - 1),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(l10n.translate('reference_tap_hint'), style: t.caption),
+          const SizedBox(height: 16),
+        ];
+      case UncertainSection.catalogBand:
+        return [NoCatalogMatchBand(l10n: l10n), const SizedBox(height: 16)];
+      case UncertainSection.scopeNote:
+        // Kapsam: neden katalog dışı olabileceğini söyle (kimlik kartı yine gösterilir)
+        return [
+          Text(l10n.translate('reason_out_of_catalog_desc'), style: t.caption.copyWith(color: c.text)),
+          const SizedBox(height: 16),
+        ];
+      case UncertainSection.identification:
+        return [
+          _IdentificationCard(
+              ident: ident!, l10n: l10n, introKey: references.isNotEmpty ? 'ident_intro_reference' : 'ident_intro'),
+          const SizedBox(height: 16),
+        ];
+      case UncertainSection.candidates:
+        return [
+          Text(l10n.translate(references.isNotEmpty ? 'near_candidates_catalog' : 'near_candidates'), style: t.section),
+          const SizedBox(height: 10),
+          Container(
+            decoration: listBox(),
+            child: Column(
+              children: [
+                for (var i = 0; i < matches.length; i++)
+                  _CandidateRow(
+                      match: matches[i], l10n: l10n, last: i == matches.length - 1, showBasis: true, showScore: false),
+              ],
+            ),
+          ),
+        ];
+    }
+  }
+
   Widget _buildResults(RecognitionResponse results, AppLocalizations l10n) {
     final confidenceThreshold = ref.watch(recognitionConfidenceThresholdProvider);
     final topK = ref.watch(recognitionTopKProvider);
@@ -399,10 +570,8 @@ class _ProkitRecognitionResultsScreenState
                 obverse: _obverseFile,
                 reverse: _reverseFile,
                 label: l10n.translate('scanned_coin'),
-                summary: matches.isEmpty
-                    ? l10n.translate('no_certain_match')
-                    : l10n.translate(uncertain ? 'near_candidates_count' : 'possible_matches',
-                        params: {'n': '${matches.length}'}),
+                summary: scanSummary(l10n,
+                    uncertain: uncertain, matches: matches.length, references: references.length),
               ),
               const SizedBox(height: 16),
 
@@ -418,79 +587,15 @@ class _ProkitRecognitionResultsScreenState
                 const SizedBox(height: 16),
               ],
 
-              if (uncertain) ...[
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: numWarning.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  // Yalnız başlık (kullanıcı 2026-09-29: açıklama gereksiz uzundu; altındaki
-                  // "En yakın adaylar" başlığı ve liste yeterince anlatıyor).
-                  child: Row(
-                    children: [
-                      const Icon(Icons.help_outline, color: numWarning, size: 20),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(l10n.translate('no_certain_match'), style: t.value.copyWith(color: c.text)),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                // Kapsam: aday gösterilmedi; neden katalog dışı olabileceğini söyle (kimlik kartı yine gösterilir)
-                if (results.noMatchReason == 'out_of_catalog') ...[
-                  Text(l10n.translate('reason_out_of_catalog_desc'), style: t.caption.copyWith(color: c.text)),
-                  const SizedBox(height: 16),
-                ],
-                if (showIdent) ...[
-                  _IdentificationCard(ident: ident, l10n: l10n),
-                  const SizedBox(height: 16),
-                ],
-                if (references.isNotEmpty) ...[
-                  Text(l10n.translate('reference_title'), style: t.section),
-                  const SizedBox(height: 6),
-                  Text(l10n.translate('reference_desc'), style: t.caption),
-                  const SizedBox(height: 10),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: c.card,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: c.border),
-                    ),
-                    child: Column(
-                      children: [
-                        for (var i = 0; i < references.length; i++)
-                          ReferenceTypeRow(item: references[i], l10n: l10n, last: i == references.length - 1),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                if (matches.isNotEmpty) ...[
-                  Text(l10n.translate(references.isNotEmpty ? 'near_candidates_catalog' : 'near_candidates'),
-                      style: t.section),
-                  const SizedBox(height: 10),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: c.card,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: c.border),
-                    ),
-                    child: Column(
-                      children: [
-                        for (var i = 0; i < matches.length; i++)
-                          _CandidateRow(
-                              match: matches[i],
-                              l10n: l10n,
-                              last: i == matches.length - 1,
-                              showBasis: true,
-                              showScore: false),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
+              // Belirsiz (doğrulanmamış) sonuç: bölümlerin sırası `uncertainSections` ile belirlenir (kullanıcı kararı,
+              // 6 Ara 2026): sonuç başka koldan (Roma imparatorluk tipleri) geldiyse ilk mesaj odur.
+              if (uncertain)
+                for (final section in uncertainSections(
+                    hasReferences: references.isNotEmpty,
+                    outOfCatalog: results.noMatchReason == 'out_of_catalog',
+                    hasIdent: showIdent,
+                    hasCandidates: matches.isNotEmpty))
+                  ..._uncertainSection(section, l10n, ident: ident, references: references, matches: matches),
 
               if (isAmbiguous) ...[
                 Container(
@@ -1069,7 +1174,10 @@ class _StateMessage extends StatelessWidget {
 class _IdentificationCard extends StatelessWidget {
   final CoinIdentification ident;
   final AppLocalizations l10n;
-  const _IdentificationCard({required this.ident, required this.l10n});
+
+  /// Kartın giriş cümlesi. Roma tipleri listesinin ardından gelen kartta "eşleşme bulunamadı" denmez.
+  final String introKey;
+  const _IdentificationCard({required this.ident, required this.l10n, this.introKey = 'ident_intro'});
 
   @override
   Widget build(BuildContext context) {
@@ -1146,7 +1254,7 @@ class _IdentificationCard extends StatelessWidget {
           if (!isType)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: Text(l10n.translate('ident_intro'), style: t.caption),
+              child: Text(l10n.translate(introKey), style: t.caption),
             ),
           if (named != null)
             block(
