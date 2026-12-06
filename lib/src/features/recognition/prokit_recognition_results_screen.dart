@@ -10,10 +10,11 @@ import '../../core/coin_format.dart';
 import '../../core/navigation.dart';
 import '../../core/num_colors.dart';
 import '../../core/num_text.dart';
-import '../../core/region_data.dart';
 import 'coin_flip_loader.dart';
 import 'modern_coin_text.dart';
 import 'recognition_service.dart';
+import 'scan_share.dart';
+import 'scan_share_card.dart';
 import 'world_coin_text.dart';
 import '../history/scan_history_service.dart';
 import '../../widgets/coin_list.dart';
@@ -559,6 +560,23 @@ class _ProkitRecognitionResultsScreenState
     final c = context.numColors;
     final isAmbiguous = !uncertain && results.noMatchReason == 'ambiguous_match';
     final others = matches.skip(1).toList();
+    // M55: paylaşılan kart ekranın gösterdiğini taşır (aynı listeler, aynı uyarı); fazlasını söylemez.
+    final share = buildScanShare(
+      l10n,
+      uncertain: uncertain,
+      matches: matches,
+      references: references,
+      ident: showIdent ? ident : null,
+      caution: possibleCoin != null
+          ? worldCoinPossibleShort(l10n, possibleCoin)
+          : (isAmbiguous ? l10n.translate('scan_share_ambiguous') : null),
+    );
+    final actionStyle = OutlinedButton.styleFrom(
+      foregroundColor: c.accent,
+      side: BorderSide(color: c.accent),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    );
 
     return Column(
       children: [
@@ -651,24 +669,33 @@ class _ProkitRecognitionResultsScreenState
             ],
           ),
         ),
-        // Alt eylem
+        // Alt eylemler: sonucu paylaş (M55) + başka sikke tara
         SafeArea(
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _scanAnother,
-                icon: const Icon(Icons.photo_camera_outlined),
-                label: Text(l10n.translate('scan_another')),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: c.accent,
-                  side: BorderSide(color: c.accent),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            child: Row(
+              children: [
+                if (share != null) ...[
+                  OutlinedButton.icon(
+                    key: const ValueKey('scan-share'),
+                    onPressed: () => showScanShareSheet(context,
+                        content: share, obverse: _obverseFile, reverse: _reverseFile),
+                    icon: const Icon(Icons.share_rounded),
+                    label: Text(l10n.translate('share')),
+                    style: actionStyle,
+                  ),
+                  const SizedBox(width: 12),
+                ],
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _scanAnother,
+                    icon: const Icon(Icons.photo_camera_outlined),
+                    label: Text(l10n.translate('scan_another')),
+                    style: actionStyle,
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ),
@@ -843,16 +870,6 @@ class _ScannedCoinStrip extends StatelessWidget {
   }
 }
 
-/// Konum satırı: "Pamfilya · Aspendos · MÖ 400 – MÖ 350".
-String _metaLine(CoinMatch m, AppLocalizations l10n) {
-  final parts = <String>[
-    if (RegionData.getRegionName(m.region, l10n) case final r when r != '-') r,
-    if (m.mintName != null && m.mintName!.isNotEmpty) CoinFormat.titleCase(m.mintName!),
-    if (CoinFormat.dateRange(m.dateFrom, m.dateTo, l10n) case final d?) d,
-  ];
-  return parts.join(' · ');
-}
-
 /// Benzerlik çubuğu: tek renk (altın). Eskiden %55'lik geçerli bir eşleşme
 /// hata kırmızısıyla boyanıyordu; belirsizlik zaten ayrı uyarıyla bildiriliyor.
 class _Similarity extends StatelessWidget {
@@ -916,7 +933,7 @@ class _TopMatchCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.numColors;
     final t = context.numText;
-    final meta = _metaLine(match, l10n);
+    final meta = matchMetaLine(match, l10n);
     final faces = [
       if (match.obverseScore != null)
         '${l10n.translate('obverse')} ${l10n.translate('percent_value', params: {'value': '${(match.obverseScore! * 100).round()}'})}',
@@ -1012,7 +1029,7 @@ class _CandidateRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.numColors;
     final t = context.numText;
-    final meta = _metaLine(match, l10n);
+    final meta = matchMetaLine(match, l10n);
     return InkWell(
       onTap: () => context.push('/variant/${match.articleId}'),
       child: Container(
@@ -1068,12 +1085,7 @@ class ReferenceTypeRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.numColors;
     final t = context.numText;
-    final en = l10n.locale.languageCode == 'en';
-    final meta = [
-      item.portrait(en),
-      item.denomination,
-      CoinFormat.dateRange(item.dateFrom, item.dateTo, l10n),
-    ].whereType<String>().where((x) => x.isNotEmpty).join(' · ');
+    final meta = referenceMetaLine(item, l10n);
     final url = item.url;
     return InkWell(
       onTap: url == null

@@ -16,6 +16,11 @@ Uri coinWebUrl(int articleId, String languageCode) => Uri.https('www.numistr.org
 /// (6 Ara 2026'da denetlendi); yazının kategori adresi kimlikten bilinmediği için kalıcı adres uygulamada kurulmaz.
 Uri articleWebUrl(int articleId, String languageCode) => coinWebUrl(articleId, languageCode);
 
+/// Uygulamanın sitedeki tanıtım sayfası (mağaza bağlantıları oradadır). Tarama sonucu paylaşımında kullanılır;
+/// iki dil de 2026-12-06'da 200.
+Uri appWebUrl(String languageCode) =>
+    Uri.https('www.numistr.org', languageCode == 'en' ? '/en/app' : '/tr/app');
+
 /// Sıkça Sorulan Sorular (sitede; iki dilde ayrı adres, ikisi de 2026-09-09'da 200).
 Uri faqWebUrl(String languageCode) => languageCode == 'en'
     ? Uri.https('numistr.org', '/en/faq')

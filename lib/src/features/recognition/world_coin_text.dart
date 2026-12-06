@@ -102,10 +102,12 @@ String worldCoinMessage(AppLocalizations l10n, WorldCoin coin) {
   return seen == null ? intro : '$intro $seen';
 }
 
+/// "Olası" düzeyin kısa cümlesi: "Fotoğraftaki para güncel bir madeni para olabilir (: üzerinde 1998 tarihi okundu)."
+/// Paylaşım kartında da bu cümle durur.
+String worldCoinPossibleShort(AppLocalizations l10n, WorldCoin coin) => coin.year == null
+    ? l10n.translate('world_coin_possible_note')
+    : l10n.translate('world_coin_possible_note_year', params: {'year': '${coin.year}'});
+
 /// "Olası" düzey (yalnız yıl okundu): sonuçların üstünde gösterilen yumuşak not.
-String worldCoinPossibleNote(AppLocalizations l10n, WorldCoin coin) {
-  final note = coin.year == null
-      ? l10n.translate('world_coin_possible_note')
-      : l10n.translate('world_coin_possible_note_year', params: {'year': '${coin.year}'});
-  return '$note ${l10n.translate('modern_coin_desc')}';
-}
+String worldCoinPossibleNote(AppLocalizations l10n, WorldCoin coin) =>
+    '${worldCoinPossibleShort(l10n, coin)} ${l10n.translate('modern_coin_desc')}';
