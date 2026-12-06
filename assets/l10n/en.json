@@ -607,7 +607,7 @@
   "reference_count": "{n} Roman imperial types",
   "reference_count_one": "1 Roman imperial type",
   "reference_tap_hint": "Tap a row to open its record in OCRE (Online Coins of the Roman Empire).",
-  "ident_intro_reference": "What the photo tells us",
+  "ident_intro_reference": "Scan result:",
   "near_candidates": "Closest candidates",
   "near_candidates_catalog": "Closest candidates in the catalogue",
   "near_candidates_count": "{n} close candidates",
