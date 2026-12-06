@@ -180,6 +180,7 @@ class AppAnalytics {
     required bool uncertain,
     required int sides,
     required bool modernCoin,
+    String worldCoin = 'no', // M52 (ADR-014): named | possible | no — başka ülkenin güncel parası
     double? topConfidence,
   }) =>
       _log('recognition_complete', {
@@ -188,6 +189,7 @@ class AppAnalytics {
         'uncertain': uncertain ? 'yes' : 'no',
         'sides': sides,
         'modern_coin': modernCoin ? 'yes' : 'no',
+        'world_coin': worldCoin,
         'score_bucket': scoreBucket(topConfidence),
       });
 

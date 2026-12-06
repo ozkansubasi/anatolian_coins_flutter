@@ -346,7 +346,18 @@ class RecognitionResponse {
   /// RIC tipleri, kaynak OCRE). Boş = sunucu göndermiyor ya da öneri yok.
   final List<ReferenceMatch> referenceMatches;
 
+  /// AI17 / M52 (ADR-014 K3): fotoğraftaki para başka bir ülkenin güncel madeni parası (ya da öyle
+  /// olabilir). null = sunucu göndermiyor (eklenti < 1.33.0), kapı kapalı ya da böyle bir işaret yok.
+  final WorldCoin? worldCoin;
+
   bool get isModernCoin => noMatchReason == 'modern_coin';
+
+  /// Yabancı para ADIYLA tanındı (ülke ya da para ailesi yazıdan okundu): sunucu aday göndermez, ekran
+  /// kendi mesajını gösterir. Beklenmedik biçimde aday da geldiyse adaylar gösterilir.
+  bool get isWorldCoin => (worldCoin?.isNamed ?? false) && matches.isEmpty;
+
+  /// Yalnız yıl okundu: sonuç aynen gösterilir, üstüne "güncel para olabilir" notu eklenir.
+  WorldCoin? get possibleWorldCoin => (worldCoin?.isPossible ?? false) ? worldCoin : null;
 
   RecognitionResponse({
     required this.matches,
@@ -362,6 +373,7 @@ class RecognitionResponse {
     this.identification,
     this.modernCoin,
     this.referenceMatches = const [],
+    this.worldCoin,
   });
 
   /// Convenience getter for remaining scans (backward compatibility)
@@ -406,6 +418,7 @@ class RecognitionResponse {
           .map(ReferenceMatch.tryParse)
           .whereType<ReferenceMatch>()
           .toList(),
+      worldCoin: WorldCoin.tryParse(data['world_coin']),
     );
   }
 }
@@ -427,6 +440,43 @@ class ModernCoin {
     final year = raw['year'];
     return ModernCoin(
       unit: unit is String && unit.isNotEmpty ? unit : null,
+      denomination: den is num ? den : num.tryParse('${den ?? ''}'),
+      year: year is int ? year : int.tryParse('${year ?? ''}'),
+    );
+  }
+}
+
+/// AI17 / M52 (ADR-014 K3) — başka bir ülkenin güncel madeni parası (sunucu: eklenti 1.33.0+).
+/// `level`: `named` = ülke ya da para ailesi paranın üstündeki yazıdan okundu (sunucu o yanıtta aday
+/// göndermez, nedeni `out_of_catalog` yapar); `possible` = yalnız yıl okundu (yanıtın gerisi değişmez,
+/// bu bilgi ipucudur). Okunamayan alan null gelir; değer ve yıl yalnız bilgi amaçlıdır — orijinallik
+/// ya da piyasa değeri iddiası yok.
+class WorldCoin {
+  final String level; // named | possible
+  final String? country; // ISO 3166-1 alpha-2: US, GB, CA, AU, DE, IT…
+  final String? family; // euro | dollar_cent | british_crown
+  final String? unit; // dollar | cent | euro | euro_cent | pence | pound | …
+  final num? denomination;
+  final int? year;
+
+  const WorldCoin({required this.level, this.country, this.family, this.unit, this.denomination, this.year});
+
+  bool get isNamed => level == 'named';
+  bool get isPossible => level == 'possible';
+
+  /// Bozuk veri ya da bilinmeyen düzey (sunucu ileride yeni düzey eklerse) → null: ekran bugünkü gibi davranır.
+  static WorldCoin? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final level = raw['level'];
+    if (level != 'named' && level != 'possible') return null;
+    String? text(Object? v) => v is String && v.isNotEmpty ? v : null;
+    final den = raw['denomination'];
+    final year = raw['year'];
+    return WorldCoin(
+      level: level as String,
+      country: text(raw['country'])?.toUpperCase(),
+      family: text(raw['family']),
+      unit: text(raw['unit']),
       denomination: den is num ? den : num.tryParse('${den ?? ''}'),
       year: year is int ? year : int.tryParse('${year ?? ''}'),
     );
@@ -779,6 +829,7 @@ class RecognitionController extends StateNotifier<AsyncValue<RecognitionResponse
       uncertain: r.noMatch || r.verified == false,
       sides: sides,
       modernCoin: r.modernCoin != null,
+      worldCoin: r.worldCoin?.level ?? 'no',
       topConfidence: r.matches.isEmpty ? null : r.matches.first.confidence,
     );
   }

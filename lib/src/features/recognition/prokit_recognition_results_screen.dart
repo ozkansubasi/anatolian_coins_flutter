@@ -14,6 +14,7 @@ import '../../core/region_data.dart';
 import 'coin_flip_loader.dart';
 import 'modern_coin_text.dart';
 import 'recognition_service.dart';
+import 'world_coin_text.dart';
 import '../history/scan_history_service.dart';
 import '../../widgets/coin_list.dart';
 import '../settings/settings_provider.dart';
@@ -258,7 +259,8 @@ class _ProkitRecognitionResultsScreenState
     );
   }
 
-  Widget _buildNoResults(AppLocalizations l10n, [String? reason, bool sameFace = false]) {
+  Widget _buildNoResults(AppLocalizations l10n,
+      [String? reason, bool sameFace = false, WorldCoin? possibleCoin]) {
     final reasonKey = switch (reason) {
       'no_coin_detected' => 'reason_no_coin_detected',
       'low_detail_surface' => 'reason_low_detail_surface',
@@ -290,6 +292,8 @@ class _ProkitRecognitionResultsScreenState
         ),
       ],
       textStyle: context.numText,
+      // M52 (ADR-014): yalnız yıl okundu → "eşleşme yok" mesajının altında yumuşak bir not
+      notice: possibleCoin == null ? null : WorldCoinNotice(coin: possibleCoin, l10n: l10n),
     );
   }
 
@@ -302,6 +306,26 @@ class _ProkitRecognitionResultsScreenState
       iconColor: context.numColors.hint,
       title: l10n.translate('modern_coin_title'),
       message: seen == null ? intro : '$intro $seen',
+      actions: [
+        FilledButton.icon(
+          onPressed: _scanAnother,
+          icon: const Icon(Icons.photo_camera_outlined),
+          label: Text(l10n.translate('modern_coin_scan_another')),
+          style: FilledButton.styleFrom(backgroundColor: numPrimary),
+        ),
+      ],
+      textStyle: context.numText,
+    );
+  }
+
+  /// M52 (ADR-014 K5): kapsam dışı — fotoğraftaki para başka bir ülkenin güncel parası (adıyla tanındı).
+  /// Türk parası ekranıyla aynı düzen; başlık ülkeye, ülke okunamadıysa para ailesine göre kurulur.
+  Widget _buildWorldCoin(AppLocalizations l10n, WorldCoin coin) {
+    return _StateMessage(
+      icon: Icons.public,
+      iconColor: context.numColors.hint,
+      title: worldCoinTitle(l10n, coin),
+      message: worldCoinMessage(l10n, coin),
       actions: [
         FilledButton.icon(
           onPressed: _scanAnother,
@@ -350,10 +374,14 @@ class _ProkitRecognitionResultsScreenState
     final showIdent = uncertain && ident != null && ident.level != 'type' && ident.hasContent;
     // M28: günümüz Türk parası — antik aday gösterilmez, sunucu zaten boş liste döner.
     if (results.isModernCoin) return _buildModernCoin(l10n, results.modernCoin);
+    // M52 (ADR-014): adıyla tanınan yabancı para — sunucu aday göndermez (neden "out_of_catalog").
+    if (results.isWorldCoin) return _buildWorldCoin(l10n, results.worldCoin!);
+    // M52: yalnız yıl okunduysa sonuç aynen gösterilir; üstüne "güncel para olabilir" notu eklenir.
+    final possibleCoin = results.possibleWorldCoin;
     // Roma başvuru: katalogda aday kalmasa da katalog dışındaki en yakın tipler gösterilir.
     final references = uncertain ? results.referenceMatches : const <ReferenceMatch>[];
     if (matches.isEmpty && !showIdent && references.isEmpty) {
-      return _buildNoResults(l10n, results.noMatchReason, results.sameFace);
+      return _buildNoResults(l10n, results.noMatchReason, results.sameFace, possibleCoin);
     }
 
     final t = context.numText;
@@ -381,6 +409,12 @@ class _ProkitRecognitionResultsScreenState
               // AI11: iki fotoğraf da aynı yüzü gösteriyordu → sunucu tek fotoğrafla yanıtladı
               if (results.sameFace) ...[
                 _SameFaceNotice(l10n: l10n),
+                const SizedBox(height: 16),
+              ],
+
+              // M52 (ADR-014): yalnız yıl okundu → adaylar yerinde, üstte yumuşak bir not
+              if (possibleCoin != null) ...[
+                WorldCoinNotice(coin: possibleCoin, l10n: l10n),
                 const SizedBox(height: 16),
               ],
 
@@ -609,6 +643,37 @@ class _SameFaceNotice extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(l10n.translate('same_face_notice'), style: t.caption.copyWith(color: c.text)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// M52 (ADR-014 K5): fotoğrafta yalnız yıl okunabildi — "güncel bir madeni para olabilir" notu.
+/// Sonuçların (adaylar, kartlar) yerine geçmez, üstlerinde durur.
+class WorldCoinNotice extends StatelessWidget {
+  final WorldCoin coin;
+  final AppLocalizations l10n;
+  const WorldCoinNotice({super.key, required this.coin, required this.l10n});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.numText;
+    final c = context.numColors;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: c.accent.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.public, color: c.accent, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(worldCoinPossibleNote(l10n, coin), style: t.caption.copyWith(color: c.text)),
           ),
         ],
       ),
@@ -952,6 +1017,9 @@ class _StateMessage extends StatelessWidget {
   final String message;
   final List<Widget> actions;
   final NumText textStyle;
+
+  /// Mesajın altında, düğmelerin üstünde gösterilen isteğe bağlı not (M52: "güncel para olabilir").
+  final Widget? notice;
   const _StateMessage({
     required this.icon,
     required this.iconColor,
@@ -959,6 +1027,7 @@ class _StateMessage extends StatelessWidget {
     required this.message,
     required this.actions,
     required this.textStyle,
+    this.notice,
   });
 
   @override
@@ -983,6 +1052,7 @@ class _StateMessage extends StatelessWidget {
             const SizedBox(height: 8),
             Text(message, style: textStyle.body.copyWith(color: context.numColors.textMuted),
                 textAlign: TextAlign.center),
+            if (notice != null) ...[const SizedBox(height: 16), notice!],
             const SizedBox(height: 24),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: actions),
           ],
