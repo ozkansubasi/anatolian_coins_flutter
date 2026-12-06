@@ -1,7 +1,26 @@
+import 'dart:io';
+
 import 'package:anatolian_coins/src/core/web_links.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('paylaşım adresleri', () {
+    test('blog yazısı: kimlik tabanlı adres (site kalıcı adrese yönlendirir)', () {
+      expect(articleWebUrl(34076, 'tr').toString(),
+          'https://www.numistr.org/index.php?option=com_content&view=article&id=34076&lang=tr');
+      expect(articleWebUrl(34077, 'en').queryParameters['lang'], 'en');
+    });
+    test('sitede 404 veren eski blog adresi (numistr.org/blog/<id>) kodda yok', () {
+      final offenders = Directory('lib')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart') && f.readAsStringSync().contains('numistr.org/blog/\$'))
+          .map((f) => f.path)
+          .toList();
+      expect(offenders, isEmpty);
+    });
+  });
+
   group('coinIdFromWebUrl (M31)', () {
     test('sikke sayfası: www / www\'siz, TR / EN, göreli', () {
       expect(coinIdFromWebUrl('https://www.numistr.org/tr/anatolian-coins/lydia-coins/30669-sardis-carradice-1987-croeseid-a-heavy-au'), 30669);

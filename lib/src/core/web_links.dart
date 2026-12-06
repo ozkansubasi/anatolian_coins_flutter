@@ -11,6 +11,11 @@ Uri coinWebUrl(int articleId, String languageCode) => Uri.https('www.numistr.org
       'lang': languageCode,
     });
 
+/// Blog yazısının sitedeki adresi (paylaşım için). Kimlik tabanlı adres, sitenin kalıcı adresine yönlenir
+/// (`/tr/sikke-hikayeleri/<id>-<alias>`). Eski paylaşım adresi `numistr.org/blog/<id>` sitede 404 veriyordu
+/// (6 Ara 2026'da denetlendi); yazının kategori adresi kimlikten bilinmediği için kalıcı adres uygulamada kurulmaz.
+Uri articleWebUrl(int articleId, String languageCode) => coinWebUrl(articleId, languageCode);
+
 /// Sıkça Sorulan Sorular (sitede; iki dilde ayrı adres, ikisi de 2026-09-09'da 200).
 Uri faqWebUrl(String languageCode) => languageCode == 'en'
     ? Uri.https('numistr.org', '/en/faq')

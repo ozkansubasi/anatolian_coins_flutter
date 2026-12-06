@@ -360,7 +360,7 @@ class _ArticleContent extends StatelessWidget {
   }
 
   void _shareArticle(BuildContext context) {
-    final shareText = '${article.title}\n\nhttps://numistr.org/blog/${article.id}';
+    final shareText = '${article.title}\n\n${articleWebUrl(article.id, l10n.locale.languageCode)}';
     Share.share(shareText, subject: article.title);
   }
 }
