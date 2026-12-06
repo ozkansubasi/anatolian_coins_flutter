@@ -15,6 +15,23 @@ import 'capture_processing.dart';
 Uint8List _prepareEntry(List<Object?> args) =>
     prepareScanImage(args[0] as Uint8List, args[1] as double, args[2] as PreviewViewport?);
 
+/// "Sikkeyi Tanımla" düğmesinin biçemi.
+///
+/// Düğme işlem sırasında etkisizdir (`onPressed: null`) ve üstünde "İşleniyor…" yazar. Material etkisiz düğmenin
+/// zeminini koyu ve saydam bir tona çevirir; yazı ve dönen halka koyu renk olduğu için koyu zeminde okunmuyordu
+/// (kullanıcı, 6 Ara 2026). Etkisiz durumda da altın zemin + koyu yazı korunur (kontrast 4,9 : 1); düğmenin
+/// meşgul olduğunu dönen halka gösterir.
+@visibleForTesting
+ButtonStyle identifyButtonStyle() => ElevatedButton.styleFrom(
+      backgroundColor: numPrimaryLight,
+      foregroundColor: numTextPrimary,
+      disabledBackgroundColor: numPrimaryLight,
+      disabledForegroundColor: numTextPrimary,
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      shape: RoundedRectangleBorder(borderRadius: radius(12)),
+      elevation: 4,
+    );
+
 /// ProKit-styled preview screen for captured/selected image(s)
 /// Modern card-based layout with gradient accents
 class ProkitImagePreviewScreen extends ConsumerStatefulWidget {
@@ -658,13 +675,7 @@ class _ProkitImagePreviewScreenState extends ConsumerState<ProkitImagePreviewScr
             width: double.infinity,
             child: ElevatedButton(
               onPressed: _isProcessing ? null : _uploadAndRecognize,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: numPrimaryLight,
-                foregroundColor: numTextPrimary,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: radius(12)),
-                elevation: 4,
-              ),
+              style: identifyButtonStyle(),
               child: _isProcessing
                   ? Row(
                       mainAxisAlignment: MainAxisAlignment.center,
