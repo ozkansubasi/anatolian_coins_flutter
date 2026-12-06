@@ -120,6 +120,21 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
+		<!-- Apple Ads atfı (7 Ara 2026, kullanıcı kararı): hangi Apple reklamından gelindiği bilgisi
+		     (kampanya / reklam grubu / anahtar kelime kimlikleri) RevenueCat'te hesaba bağlı saklanır.
+		     Yalnız uygulamadaki istatistik iznini verenlerde. Amaç analitik; izleme yok, ATT yok. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeAdvertisingData</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
+			</array>
+		</dict>
 	</array>
 </dict>
 </plist>
