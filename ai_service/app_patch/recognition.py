@@ -545,6 +545,14 @@ class RecognitionService:
             g = max(set(gs), key=lambda x: (gs.count(x), -gs.index(x)))
             if solo or gs.count(g) >= 2 or len(shown) == 1:
                 dyn = self._dynasty_info(g)
+                # 2026-12-06: the dynasty line is shown only when it agrees with the first listed type. A majority among
+                # the "possible rulers" could name another dynasty than the top type (card "Nerva-Antonine" over a list
+                # led by Septimius Severus). On 519 Rome-mint coins the two disagreed in 45 and the top type was right in
+                # 32 of them; with this rule: right 442, wrong 8, no dynasty line 69 (before 453 / 42 / 24). User
+                # decision 6 Dec 2026; measurement NumisTR scripts/ai1/dogrulama/roma_donem_olc.py.
+                first = {ref.people[k].get('g') for k in (people[0] if people else []) if ref.people[k].get('g')}
+                if first and g not in first:
+                    dyn = None
         # date: the reference types of the people shown, among the first ROMA_VOTE_N
         years = [(t.get('s'), t.get('e')) for i, ks in zip(order[:ROMA_VOTE_N], people[:ROMA_VOTE_N])
                  for t in [ref.types[int(i)]] if set(ks) & set(shown) and t.get('s') is not None]
