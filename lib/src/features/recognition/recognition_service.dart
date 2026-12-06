@@ -459,7 +459,25 @@ class WorldCoin {
   final num? denomination;
   final int? year;
 
-  const WorldCoin({required this.level, this.country, this.family, this.unit, this.denomination, this.year});
+  /// Paranın KENDİ ÜLKESİNDEKİ adı (eklenti 1.33.1+): "quarter", "loonie", "fifty pence piece",
+  /// "50 centesimi", "20 λεπτά". Ülke, birim ve değerin üçü de okunduysa ve sunucudaki tabloda varsa
+  /// gelir; yoksa null → cümle arayüz dilindeki "değer + birim" biçimine düşer.
+  final String? localName;
+
+  /// [localName]'in dili (ISO 639-1). Arayüz diliyle aynıysa ad cümleye doğrudan yerleşir ("a quarter");
+  /// değilse tırnak içinde gösterilir ve yanına arayüz dilindeki karşılığı yazılır.
+  final String? localLang;
+
+  const WorldCoin({
+    required this.level,
+    this.country,
+    this.family,
+    this.unit,
+    this.denomination,
+    this.year,
+    this.localName,
+    this.localLang,
+  });
 
   bool get isNamed => level == 'named';
   bool get isPossible => level == 'possible';
@@ -479,6 +497,8 @@ class WorldCoin {
       unit: text(raw['unit']),
       denomination: den is num ? den : num.tryParse('${den ?? ''}'),
       year: year is int ? year : int.tryParse('${year ?? ''}'),
+      localName: text(raw['local_name']),
+      localLang: text(raw['local_lang'])?.toLowerCase(),
     );
   }
 }

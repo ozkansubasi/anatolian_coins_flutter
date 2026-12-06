@@ -3,6 +3,11 @@
 //   named    → ülke ya da para ailesi yazıdan okundu; yanıt adaysız "katalog dışı"dır → ekran kendi mesajını gösterir
 //   possible → yalnız yıl okundu; yanıtın gerisi değişmez → sonuçların üstünde yumuşak bir not
 // Okunamayan alan null gelir ve metinden o parça çıkar. Tarama hakkından söz edilmez.
+//
+// Paranın adı KENDİ ÜLKESİNDEKİ söylenişiyle geçer (kullanıcı kararı, 6 Ara 2026): eklenti 1.33.1 yanıta
+// `local_name` + `local_lang` ekler ("quarter" / en, "50 centesimi" / it). Ad arayüz diliyle aynı dildeyse
+// cümleye doğrudan girer; değilse tırnak içinde, yanında arayüz dilindeki karşılığıyla. Ad yoksa (ülke
+// okunamadı, tabloda yok, eski sunucu) cümle arayüz dilindeki "değer + birim" biçimine düşer.
 
 import 'dart:convert';
 import 'dart:io';
@@ -81,6 +86,24 @@ void main() {
       expect(r.isWorldCoin, isFalse);
     });
 
+    test('yerel ad ve dili (eklenti 1.33.1): ayrıştırılır; dil küçük harfe çevrilir; boş / eksik → null', () {
+      final c = WorldCoin.tryParse({
+        'level': 'named', 'country': 'US', 'unit': 'dollar', 'denomination': 0.25, 'year': 1998,
+        'local_name': 'quarter', 'local_lang': 'EN',
+      })!;
+      expect(c.localName, 'quarter');
+      expect(c.localLang, 'en');
+      final bos = WorldCoin.tryParse({'level': 'named', 'country': 'DE', 'local_name': '', 'local_lang': null})!;
+      expect(bos.localName, isNull);
+      expect(bos.localLang, isNull);
+      // eski sunucu (1.33.0): alanlar hiç gelmez
+      final eski = WorldCoin.tryParse({'level': 'named', 'country': 'US', 'unit': 'cent', 'denomination': 25})!;
+      expect(eski.localName, isNull);
+      expect(eski.localLang, isNull);
+      // metin olmayan değer yok sayılır
+      expect(WorldCoin.tryParse({'level': 'named', 'local_name': 25, 'local_lang': ['en']})!.localName, isNull);
+    });
+
     test('boş metin ve metin olarak gelen sayı', () {
       final c = WorldCoin.tryParse({'level': 'named', 'country': '', 'family': 'euro', 'unit': '', 'denomination': '2', 'year': '2011'})!;
       expect(c.country, isNull);
@@ -117,15 +140,73 @@ void main() {
     });
   });
 
-  group('cümle (TR)', () {
+  group('cümle (TR): paranın ülkesindeki adı', () {
     final tr = _l10n('tr');
-    test('tam, kesirli değer simgeyle', () {
+    test('ad başka dilde → tırnak içinde, yanında Türkçe karşılığı', () {
+      expect(
+          worldCoinSentence(tr, const WorldCoin(level: 'named', country: 'US', unit: 'dollar', denomination: 0.25, year: 1998,
+              localName: 'quarter', localLang: 'en')),
+          'Fotoğraftaki para 1998 tarihli “quarter” (çeyrek dolar) gibi görünüyor.');
+      expect(
+          worldCoinSentence(tr, const WorldCoin(level: 'named', country: 'IT', family: 'euro', unit: 'euro_cent',
+              denomination: 50, year: 2002, localName: '50 centesimi', localLang: 'it')),
+          'Fotoğraftaki para 2002 tarihli “50 centesimi” (50 avro sent) gibi görünüyor.');
+      expect(
+          worldCoinSentence(tr, const WorldCoin(level: 'named', country: 'GB', unit: 'pence', denomination: 50,
+              localName: 'fifty pence piece', localLang: 'en')),
+          'Fotoğraftaki para “fifty pence piece” (50 peni) gibi görünüyor.');
+      expect(
+          worldCoinSentence(tr, const WorldCoin(level: 'named', country: 'CA', unit: 'dollar', denomination: 1, year: 2012,
+              localName: 'loonie', localLang: 'en')),
+          'Fotoğraftaki para 2012 tarihli “loonie” (1 dolar) gibi görünüyor.');
+    });
+    test('Latin dışı yazı olduğu gibi gösterilir', () {
+      expect(
+          worldCoinSentence(tr, const WorldCoin(level: 'named', country: 'GR', unit: 'euro_cent', denomination: 20, year: 2008,
+              localName: '20 λεπτά', localLang: 'el')),
+          'Fotoğraftaki para 2008 tarihli “20 λεπτά” (20 avro sent) gibi görünüyor.');
+      expect(
+          worldCoinSentence(tr, const WorldCoin(level: 'named', country: 'BG', unit: 'euro_cent', denomination: 50,
+              localName: '50 стотинки', localLang: 'bg')),
+          'Fotoğraftaki para “50 стотинки” (50 avro sent) gibi görünüyor.');
+    });
+    test('yarım ve çeyrek sözcükle yazılır (simgeyle değil)', () {
+      expect(
+          worldCoinSentence(tr, const WorldCoin(level: 'named', country: 'US', unit: 'dollar', denomination: 0.5,
+              localName: 'half dollar', localLang: 'en')),
+          'Fotoğraftaki para “half dollar” (yarım dolar) gibi görünüyor.');
+      expect(
+          worldCoinSentence(tr, const WorldCoin(level: 'named', country: 'GB', unit: 'crown', denomination: 0.5, year: 1948,
+              localName: 'half crown', localLang: 'en')),
+          'Fotoğraftaki para 1948 tarihli “half crown” (yarım kron) gibi görünüyor.');
+    });
+    test('adın dili gelmediyse ad yine tırnak içinde gösterilir', () {
+      expect(
+          worldCoinSentence(tr, const WorldCoin(level: 'named', country: 'US', unit: 'cent', denomination: 5, localName: 'nickel')),
+          'Fotoğraftaki para “nickel” (5 sent) gibi görünüyor.');
+    });
+    test('mesaj gövdesi: tanıtım cümlesi + görülen para; tarama hakkı geçmez', () {
+      const c = WorldCoin(level: 'named', country: 'US', unit: 'cent', denomination: 1, year: 1998,
+          localName: 'penny', localLang: 'en');
+      expect(worldCoinMessage(tr, c),
+          '${tr.translate('modern_coin_desc')} Fotoğraftaki para 1998 tarihli “penny” (1 sent) gibi görünüyor.');
+      expect(worldCoinMessage(tr, const WorldCoin(level: 'named', country: 'US')), tr.translate('modern_coin_desc'));
+      final metin = '${worldCoinTitle(tr, c)} ${worldCoinMessage(tr, c)}'.toLowerCase();
+      expect(metin.contains('hak'), isFalse);
+      expect(metin.contains('kota'), isFalse);
+    });
+  });
+
+  group('cümle (TR): ad yok → Türkçe değer + birim', () {
+    final tr = _l10n('tr');
+    test('tam; kesirli değer sözcükle', () {
       expect(worldCoinSentence(tr, const WorldCoin(level: 'named', unit: 'dollar', denomination: 0.25, year: 1998)),
-          'Fotoğraftaki para 1998 tarihli ¼ dolar gibi görünüyor.');
+          'Fotoğraftaki para 1998 tarihli çeyrek dolar gibi görünüyor.');
       expect(worldCoinSentence(tr, const WorldCoin(level: 'named', unit: 'dollar', denomination: 0.5)),
-          'Fotoğraftaki para ½ dolar gibi görünüyor.');
+          'Fotoğraftaki para yarım dolar gibi görünüyor.');
       expect(worldCoinSentence(tr, const WorldCoin(level: 'named', unit: 'euro_cent', denomination: 50, year: 2002)),
           'Fotoğraftaki para 2002 tarihli 50 avro sent gibi görünüyor.');
+      expect(worldCoinAmount(tr, const WorldCoin(level: 'named', unit: 'cent', denomination: 5)), '5 sent');
     });
     test('yalnız birim + yıl, yalnız birim', () {
       expect(worldCoinSentence(tr, const WorldCoin(level: 'named', unit: 'pence', year: 1983)),
@@ -139,19 +220,103 @@ void main() {
       expect(worldCoinSentence(tr, const WorldCoin(level: 'named', country: 'US')), isNull);
       // birim olmadan değer tek başına söylenmez
       expect(worldCoinSentence(tr, const WorldCoin(level: 'named', denomination: 5)), isNull);
+      expect(worldCoinAmount(tr, const WorldCoin(level: 'named', denomination: 5)), isNull);
     });
     test('bilinmeyen birim olduğu gibi yazılır', () {
       expect(worldCoinSentence(tr, const WorldCoin(level: 'named', unit: 'krone', denomination: 5)),
           'Fotoğraftaki para 5 krone gibi görünüyor.');
     });
-    test('mesaj gövdesi: tanıtım cümlesi + görülen para; tarama hakkı geçmez', () {
-      const c = WorldCoin(level: 'named', country: 'US', unit: 'cent', denomination: 1, year: 1998);
-      expect(worldCoinMessage(tr, c),
-          '${tr.translate('modern_coin_desc')} Fotoğraftaki para 1998 tarihli 1 sent gibi görünüyor.');
-      expect(worldCoinMessage(tr, const WorldCoin(level: 'named', country: 'US')), tr.translate('modern_coin_desc'));
-      final metin = '${worldCoinTitle(tr, c)} ${worldCoinMessage(tr, c)}'.toLowerCase();
-      expect(metin.contains('hak'), isFalse);
-      expect(metin.contains('kota'), isFalse);
+  });
+
+  group('cümle (EN)', () {
+    final en = _l10n('en');
+    test('ad İngilizce → cümleye doğrudan girer ("a quarter"), ayraç yok', () {
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'US', unit: 'dollar', denomination: 0.25, year: 1998,
+              localName: 'quarter', localLang: 'en')),
+          'The coin in the photo appears to be a quarter dated 1998.');
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'US', unit: 'cent', denomination: 1, year: 1998,
+              localName: 'penny', localLang: 'en')),
+          'The coin in the photo appears to be a penny dated 1998.');
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'CA', unit: 'dollar', denomination: 1,
+              localName: 'loonie', localLang: 'en')),
+          'The coin in the photo appears to be a loonie.');
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'GB', unit: 'pence', denomination: 50, year: 1997,
+              localName: 'fifty pence piece', localLang: 'en')),
+          'The coin in the photo appears to be a fifty pence piece dated 1997.');
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'AU', unit: 'cent', denomination: 20, year: 2004,
+              localName: 'twenty-cent coin', localLang: 'en')),
+          'The coin in the photo appears to be a twenty-cent coin dated 2004.');
+    });
+    test('ad başka dilde → tırnak içinde + İngilizce karşılığı', () {
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'IT', family: 'euro', unit: 'euro_cent',
+              denomination: 50, year: 2002, localName: '50 centesimi', localLang: 'it')),
+          'The coin in the photo appears to be a “50 centesimi” coin (50 euro cent) dated 2002.');
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'IT', unit: 'lira_it', denomination: 500, year: 1985,
+              localName: '500 lire', localLang: 'it')),
+          'The coin in the photo appears to be a “500 lire” coin (500 lira) dated 1985.');
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'NL', unit: 'euro_cent', denomination: 20,
+              localName: '20 cent', localLang: 'nl')),
+          'The coin in the photo appears to be a “20 cent” coin (20 euro cent).');
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'GR', unit: 'euro', denomination: 2, year: 2002,
+              localName: '2 ευρώ', localLang: 'el')),
+          'The coin in the photo appears to be a “2 ευρώ” coin (2 euro) dated 2002.');
+    });
+    test('ad karşılığı zaten içeriyorsa ayraç yazılmaz (büyük / küçük harf, çoğul eki fark etmez)', () {
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'DE', unit: 'pfennig', denomination: 10,
+              localName: '10 Pfennig', localLang: 'de')),
+          'The coin in the photo appears to be a “10 Pfennig” coin.');
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'FR', unit: 'franc', denomination: 10, year: 1988,
+              localName: '10 francs', localLang: 'fr')),
+          'The coin in the photo appears to be a “10 francs” coin dated 1988.');
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'ES', unit: 'euro', denomination: 2,
+              localName: '2 euros', localLang: 'es')),
+          'The coin in the photo appears to be a “2 euros” coin.');
+      // Türkçede karşılık farklı sözcük olduğu için ayraç kalır
+      expect(
+          worldCoinSentence(_l10n('tr'), const WorldCoin(level: 'named', country: 'FR', unit: 'franc', denomination: 10, year: 1988,
+              localName: '10 francs', localLang: 'fr')),
+          'Fotoğraftaki para 1988 tarihli “10 francs” (10 frank) gibi görünüyor.');
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'FR', unit: 'euro', denomination: 1, year: 2001,
+              localName: '1 euro', localLang: 'fr')),
+          'The coin in the photo appears to be a “1 euro” coin dated 2001.');
+      expect(
+          worldCoinSentence(en, const WorldCoin(level: 'named', country: 'DE', unit: 'euro', denomination: 2,
+              localName: '2 Euro', localLang: 'de')),
+          'The coin in the photo appears to be a “2 Euro” coin.');
+    });
+    test('ad yok → İngilizce değer + birim; "a ¼ dollar" gibi yapay biçim çıkmaz', () {
+      expect(worldCoinSentence(en, const WorldCoin(level: 'named', unit: 'cent', denomination: 25, year: 1998)),
+          'The coin in the photo appears to be a 25 cent coin dated 1998.');
+      expect(worldCoinSentence(en, const WorldCoin(level: 'named', unit: 'dollar', denomination: 0.25, year: 1998)),
+          'The coin in the photo appears to be a quarter dollar coin dated 1998.');
+      expect(worldCoinSentence(en, const WorldCoin(level: 'named', unit: 'dollar', denomination: 0.5)),
+          'The coin in the photo appears to be a half dollar coin.');
+      expect(worldCoinSentence(en, const WorldCoin(level: 'named', unit: 'euro', denomination: 2)),
+          'The coin in the photo appears to be a 2 euro coin.');
+      expect(worldCoinSentence(en, const WorldCoin(level: 'named', unit: 'pence', year: 1983)),
+          'The coin in the photo appears to be dated 1983; its unit appears to be the pence.');
+      expect(worldCoinSentence(en, const WorldCoin(level: 'named', unit: 'cent')),
+          'The unit of the coin in the photo appears to be the cent.');
+      expect(worldCoinSentence(en, const WorldCoin(level: 'named', year: 2002)), 'The coin in the photo appears to be dated 2002.');
+      for (final den in [0.25, 0.5]) {
+        for (final dil in ['tr', 'en']) {
+          final metin = worldCoinSentence(_l10n(dil), WorldCoin(level: 'named', unit: 'dollar', denomination: den, year: 1998))!;
+          expect(metin.contains('¼') || metin.contains('½'), isFalse, reason: '$dil $den');
+        }
+      }
     });
   });
 
@@ -170,15 +335,12 @@ void main() {
     });
   });
 
-  test('başlık ve cümle (EN)', () {
+  test('başlık (EN)', () {
     final en = _l10n('en');
     expect(worldCoinTitle(en, const WorldCoin(level: 'named', country: 'US')), 'This looks like a coin from the United States');
     expect(worldCoinTitle(en, const WorldCoin(level: 'named', country: 'NL')), 'This looks like a coin from the Netherlands');
     expect(worldCoinTitle(en, const WorldCoin(level: 'named', family: 'euro')), 'This looks like a euro coin');
     expect(worldCoinTitle(en, const WorldCoin(level: 'named')), 'This looks like a modern coin');
-    expect(worldCoinSentence(en, const WorldCoin(level: 'named', unit: 'cent', denomination: 25, year: 1998)),
-        'The coin in the photo appears to be a 25 cent dated 1998.');
-    expect(worldCoinSentence(en, const WorldCoin(level: 'named', year: 2002)), 'The coin in the photo appears to be dated 2002.');
   });
 
   test('sunucunun gönderebildiği her ülke ve birimin iki dilde adı var', () {
@@ -198,6 +360,30 @@ void main() {
       }
       for (final a in aileler) {
         expect(t['world_coin_title_$a'], isNotNull, reason: '$dil: world_coin_title_$a');
+      }
+      // cümle anahtarları kodda birleştirilerek kurulur (taban + "_dated"): her biri iki dilde de olmalı
+      for (final taban in ['native', 'local', 'local_plain', 'amount', 'unit']) {
+        for (final ek in ['', '_dated']) {
+          expect(t['world_coin_seen_$taban$ek'], isNotNull, reason: '$dil: world_coin_seen_$taban$ek');
+        }
+      }
+      for (final k in ['world_coin_seen_year_only', 'world_coin_amount', 'world_value_quarter', 'world_value_half']) {
+        expect(t[k], isNotNull, reason: '$dil: $k');
+      }
+    }
+  });
+
+  test('ülkesindeki ad her cümlede aynen korunur (çevrilmez, büyük / küçük harfi değişmez)', () {
+    const adlar = {
+      'quarter': 'en', 'toonie': 'en', '50 centesimi': 'it', '2 Euro': 'de', '20 λεπτά': 'el', '1 стотинка': 'bg',
+      '5 ċenteżmi': 'mt', '10 centų': 'lt', '2 eurá': 'sk', '50 senttiä': 'fi',
+    };
+    for (final dil in ['tr', 'en']) {
+      for (final e in adlar.entries) {
+        final metin = worldCoinSentence(
+            _l10n(dil), WorldCoin(level: 'named', unit: 'euro_cent', denomination: 50, year: 2010, localName: e.key, localLang: e.value))!;
+        expect(metin.contains(e.key), isTrue, reason: '$dil: ${e.key}');
+        expect(metin.contains('{'), isFalse, reason: '$dil: doldurulmamış yer tutucu — $metin');
       }
     }
   });
