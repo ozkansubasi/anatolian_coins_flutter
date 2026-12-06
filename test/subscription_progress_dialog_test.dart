@@ -28,6 +28,9 @@ class _FakeRevenueCat implements RevenueCatService {
   Future<void> initialize() async {}
 
   @override
+  Future<void> enableAppleAdsAttribution({required bool consentGranted}) async {}
+
+  @override
   Future<CustomerInfo?> getCustomerInfo() async => null;
 
   @override

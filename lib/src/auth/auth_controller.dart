@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/analytics/app_analytics.dart';
@@ -44,15 +46,48 @@ class AuthState {
       );
 }
 
+/// Giriş / kayıt olayının gideceği yer: [event] `login` ya da `sign_up`, [method] giriş yöntemi.
+/// Sınamada sahtesi verilir; uygulamada Firebase Analytics'e gider.
+typedef AuthEventSink = void Function(String event, String method);
+
+void _sendAuthEventToAnalytics(String event, String method) {
+  if (event == AuthController.eventSignUp) {
+    AppAnalytics.instance.signUp(method);
+  } else {
+    AppAnalytics.instance.login(method);
+  }
+}
+
 class AuthController extends StateNotifier<AuthState> {
   /// [signUpWithPassword] dönüşü: hesap açıldı ama e-posta doğrulanmadığı için
   /// sunucu girişi kabul etmiyor. Kayıt ekranı "e-postanı doğrula" panelini açar.
   static const signupVerifyEmail = 'signup_verify_email';
 
-  final AuthRepository _repo;
+  /// GA4 önerilen olay adları. Bir girişte ikisinden yalnız biri gönderilir.
+  static const eventLogin = 'login';
+  static const eventSignUp = 'sign_up';
 
-  AuthController(this._repo) : super(const AuthState(loading: true, authenticated: false)) {
+  final AuthRepository _repo;
+  final AuthEventSink _events;
+
+  AuthController(this._repo, {AuthEventSink? events})
+      : _events = events ?? _sendAuthEventToAnalytics,
+        super(const AuthState(loading: true, authenticated: false)) {
     _init();
+  }
+
+  /// Tarayıcılı giriş (Apple, Google, Auth0 sayfası): hesap bu girişle oluştuysa `sign_up`,
+  /// var olan hesapla girildiyse `login` (Prime NT-261207-014055r5). Bu yollarda hesap ilk
+  /// girişte açılır; e-posta ile kayıtta `sign_up` kayıt formunda gönderilir ve şifreli giriş
+  /// hep `login`'dir. Olay girişi bekletmez; yoklama başarısızsa `login` gönderilir.
+  Future<void> _logBrowserSignIn(AuthTokens tokens, String method) async {
+    var created = false;
+    try {
+      created = await _repo.accountJustCreated(tokens);
+    } catch (e) {
+      debugPrint('! Yeni hesap yoklaması atlandı: $e');
+    }
+    _events(created ? eventSignUp : eventLogin, method);
   }
 
   AuthState _stateFromTokens(AuthTokens? t) => AuthState(
@@ -79,7 +114,7 @@ class AuthController extends StateNotifier<AuthState> {
       final t = await _repo.signIn();
       debugPrint('🔵 AuthController.signIn() returned: token=${t != null}');
       state = _stateFromTokens(t);
-      if (t != null) AppAnalytics.instance.login('auth0');
+      if (t != null) unawaited(_logBrowserSignIn(t, 'auth0'));
     } catch (e) {
       // Hata yukarı gider ama giriş düğmeleri "yükleniyor"da takılı kalmaz.
       state = state.copyWith(loading: false);
@@ -95,7 +130,7 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final t = await _repo.signInWithPassword(email, password);
       state = _stateFromTokens(t);
-      if (t != null) AppAnalytics.instance.login('password');
+      if (t != null) _events(eventLogin, 'password');
       return null; // Success, no error
     } on AuthException catch (e) {
       state = state.copyWith(loading: false);
@@ -118,7 +153,7 @@ class AuthController extends StateNotifier<AuthState> {
 
     try {
       await _repo.signUp(email, password);
-      AppAnalytics.instance.signUp('password');
+      _events(eventSignUp, 'password');
       final t = await _repo.signInWithPassword(email, password);
       state = _stateFromTokens(t);
       return null;
@@ -145,7 +180,7 @@ class AuthController extends StateNotifier<AuthState> {
       final t = await _repo.signInWithSocial(connection);
       state = _stateFromTokens(t);
       // Yöntem adı Auth0 bağlantısıdır (google-oauth2, apple); kişisel veri değil.
-      if (t != null) AppAnalytics.instance.login(connection);
+      if (t != null) unawaited(_logBrowserSignIn(t, connection));
     } catch (e) {
       state = state.copyWith(loading: false);
       rethrow;

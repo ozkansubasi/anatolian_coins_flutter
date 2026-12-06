@@ -98,6 +98,16 @@ class SubscriptionController extends StateNotifier<SubscriptionState> {
       // RevenueCat'i başlat
       await _revenueCat.initialize();
 
+      // Apple Ads atfı (iOS): yalnız istatistik izni verilmişse. İzin sonradan verilirse
+      // AnalyticsConsentNotifier açar. Atıf hatası abonelik akışını etkilemez.
+      try {
+        await _revenueCat.enableAppleAdsAttribution(
+          consentGranted: AppAnalytics.instance.consent == AnalyticsConsent.granted,
+        );
+      } catch (e) {
+        debugPrint('Apple Ads atfı atlandı: $e');
+      }
+
       // Mevcut durumu kontrol et
       await checkSubscription();
 

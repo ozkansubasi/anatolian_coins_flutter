@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpDate;
 import 'dart:ui' show Locale;
 import 'package:flutter_appauth/flutter_appauth.dart';
 import 'package:flutter/foundation.dart';
@@ -505,6 +506,80 @@ class AuthRepository {
       debugPrint('! Resend verification error: $e');
       return const ResendVerificationResult.failed();
     }
+  }
+
+  /// Yeni hesap penceresi: sunucudaki kayıt tarihi bu süre içindeyse hesap "bu girişle
+  /// oluştu" sayılır ([accountJustCreated]).
+  static const newAccountWindow = Duration(minutes: 2);
+
+  /// Hesap bu girişle mi oluştu? GA4 `sign_up` / `login` ayrımı için (Prime NT-261207-014055r5).
+  ///
+  /// Sunucu hesabı ilk yetkili istekte açar ve kayıt tarihini `/user/profile` yanıtında
+  /// `registered` (UTC) olarak döner. Bu tarih sunucunun kendi saatine (yanıtın `Date`
+  /// başlığı) göre son [newAccountWindow] içindeyse hesap yenidir; telefonun saati
+  /// kullanılmaz. Emin olunamayan her durumda (ağ hatası, eksik alan, `Date` başlığı yok)
+  /// `false` döner: emin olmadan `sign_up` gönderilmez.
+  Future<bool> accountJustCreated(AuthTokens tokens) async {
+    try {
+      final response = await (_http ?? Dio()).get<String>(
+        '${Env.baseUrl}/user/profile',
+        options: Options(
+          headers: {'Authorization': 'Bearer ${tokens.accessToken}'},
+          responseType: ResponseType.plain,
+          validateStatus: (status) => status != null && status < 500,
+          sendTimeout: const Duration(seconds: 10),
+          receiveTimeout: const Duration(seconds: 10),
+        ),
+      );
+      if (response.statusCode != 200) return false;
+      return isRecentRegistration(
+        registered: parseRegistered(response.data),
+        serverNow: parseServerDate(response.headers.value('date')),
+        window: newAccountWindow,
+      );
+    } catch (e) {
+      debugPrint('! Yeni hesap yoklaması başarısız: $e');
+      return false;
+    }
+  }
+
+  /// `/user/profile` gövdesinden `data.registered` (Joomla `registerDate`, UTC, `YYYY-MM-DD HH:MM:SS`).
+  @visibleForTesting
+  static DateTime? parseRegistered(String? body) {
+    if (body == null || body.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(body);
+      final data = decoded is Map ? decoded['data'] : null;
+      final raw = data is Map ? data['registered'] : null;
+      if (raw is! String || raw.length < 19) return null;
+      return DateTime.tryParse('${raw.substring(0, 10)}T${raw.substring(11, 19)}Z');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// HTTP `Date` başlığı → UTC an (okunamazsa null).
+  @visibleForTesting
+  static DateTime? parseServerDate(String? header) {
+    if (header == null || header.isEmpty) return null;
+    try {
+      return HttpDate.parse(header);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Kayıt tarihi sunucu saatine göre [window] içinde mi? Sunucu ile veritabanı saati
+  /// arasındaki küçük kayma için eksi yön de aynı payla kabul edilir.
+  @visibleForTesting
+  static bool isRecentRegistration({
+    required DateTime? registered,
+    required DateTime? serverNow,
+    required Duration window,
+  }) {
+    if (registered == null || serverNow == null) return false;
+    final age = serverNow.difference(registered);
+    return age <= window && age >= -window;
   }
 
   /// Sunucu bu belirteci reddediyor mu (401)? Yalnız e-postası doğrulanmamış

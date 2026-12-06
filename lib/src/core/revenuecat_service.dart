@@ -85,6 +85,49 @@ class RevenueCatService {
     }
   }
 
+  /// Apple Ads atfı bu oturumda açıldı mı?
+  bool _appleAdsAttributionOn = false;
+
+  /// Apple Ads atfı açılmalı mı? Yalnız iPhone / iPad'de, kullanıcı uygulamadaki istatistik
+  /// iznini verdiyse ve bu oturumda henüz açılmadıysa.
+  @visibleForTesting
+  static bool shouldEnableAppleAdsAttribution({
+    required bool isIOS,
+    required bool consentGranted,
+    required bool alreadyEnabled,
+  }) =>
+      isIOS && consentGranted && !alreadyEnabled;
+
+  /// Apple Ads atfı (Prime NT-261207-014055r5): AdServices atıf jetonunu RevenueCat'e iletir.
+  ///
+  /// RevenueCat jetonla Apple'a sorar; dönen bilgi kampanya, reklam grubu ve anahtar kelime
+  /// kimlikleridir, kullanıcıyı ya da cihazı tanıtan bilgi içermez (Apple Ads yardım sayfası
+  /// "Measuring ad performance on the App Store", 7 Ara 2026'da okundu). Standart atıf için
+  /// Apple'ın izleme izni (ATT) gerekmez; ayrıntılı atıf (tıklama anı) ATT ister, uygulamada
+  /// ATT yok. AdServices çerçevesi RevenueCat kitaplığıyla zaten bağlı (iOS 14.3+).
+  ///
+  /// Yalnız kullanıcı uygulamadaki istatistik iznini verdiyse açılır ([consentGranted]);
+  /// izin yoksa jeton gönderilmez. SDK jetonu kurulum başına bir kez gönderir; çağrıyı
+  /// yinelemek zararsızdır. İzin sonradan geri çekilirse gönderilmiş jeton geri alınamaz.
+  Future<void> enableAppleAdsAttribution({required bool consentGranted}) async {
+    if (!shouldEnableAppleAdsAttribution(
+      isIOS: Platform.isIOS,
+      consentGranted: consentGranted,
+      alreadyEnabled: _appleAdsAttributionOn,
+    )) {
+      return;
+    }
+    if (!await _ensureConfigured()) return;
+
+    try {
+      await Purchases.enableAdServicesAttributionTokenCollection();
+      _appleAdsAttributionOn = true;
+      debugPrint('RevenueCat: Apple Ads atfı açıldı');
+    } catch (e) {
+      debugPrint('RevenueCat: Apple Ads atfı açılamadı: $e');
+    }
+  }
+
   /// Kullanıcı ID'si ile giriş yap (Auth sonrası çağır)
   Future<void> login(String userId) async {
     if (!await _ensureConfigured()) {

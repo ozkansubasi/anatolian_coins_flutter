@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:firebase_analytics/firebase_analytics.dart';
@@ -5,6 +6,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../revenuecat_service.dart';
 
 /// Kullanıcının analitik onayı.
 enum AnalyticsConsent { unknown, granted, denied }
@@ -307,6 +310,10 @@ class AnalyticsConsentNotifier extends StateNotifier<AnalyticsConsent> {
   Future<void> set(bool granted) async {
     await AppAnalytics.instance.setConsent(granted);
     state = AppAnalytics.instance.consent;
+    // Apple Ads atfı da aynı izne bağlı (iOS): izin verildiği an açılır.
+    if (granted) {
+      unawaited(RevenueCatService().enableAppleAdsAttribution(consentGranted: true));
+    }
   }
 }
 
