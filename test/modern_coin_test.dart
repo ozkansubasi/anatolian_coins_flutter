@@ -70,6 +70,11 @@ void main() {
       expect(modernCoinSentence(tr, const ModernCoin(unit: 'mark', denomination: 0.5)),
           'Fotoğraftaki para 0.5 mark gibi görünüyor.');
     });
+    // Kullanıcı isteği (4 Ara 2026, M45): cümle "NumisTR …" ile değil "Bu uygulama …" ile başlar.
+    test('açıklama cümlesi "Bu uygulama …" ile başlar', () {
+      expect(tr.translate('modern_coin_desc'), 'Bu uygulama antik Anadolu sikkelerini tanır.');
+      expect(_l10n('en').translate('modern_coin_desc'), 'This app identifies ancient Anatolian coins.');
+    });
     test('mesajda tarama hakkı geçmez', () {
       final metin = [tr.translate('modern_coin_title'), tr.translate('modern_coin_desc'),
           modernCoinSentence(tr, const ModernCoin(unit: 'lira', denomination: 1, year: 2005))].join(' ').toLowerCase();
