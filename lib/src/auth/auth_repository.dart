@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show Locale;
 import 'package:flutter_appauth/flutter_appauth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:dio/dio.dart';
+import '../core/device_language.dart';
 import '../core/env.dart';
 import '../core/secure_storage.dart';
 import 'auth_config.dart';
@@ -136,11 +138,18 @@ class AuthRepository {
   /// Ayni depo okunur ki Auth0'a gonderilen dil ile uygulamanin dili ayrismasin.
   static const _localeKey = 'app_locale';
 
-  AuthRepository({FlutterAppAuth appAuth = const FlutterAppAuth(), Dio? httpClient})
-      : _appAuth = appAuth,
-        _http = httpClient;
+  AuthRepository({
+    FlutterAppAuth appAuth = const FlutterAppAuth(),
+    Dio? httpClient,
+    List<Locale> Function() deviceLocales = systemLocales,
+  })  : _appAuth = appAuth,
+        _http = httpClient,
+        _deviceLocales = deviceLocales;
 
   final FlutterAppAuth _appAuth;
+
+  /// Telefonun dil sırası (testte sahtesi verilir).
+  final List<Locale> Function() _deviceLocales;
 
   /// Belirteç iptali için HTTP istemcisi (testte sahtesi verilir; yoksa yeni Dio).
   final Dio? _http;
@@ -159,12 +168,6 @@ class AuthRepository {
   /// vermezse istek sonsuza kadar beklemesin).
   static const _refreshTimeout = Duration(seconds: 30);
 
-  /// Auth0'a gonderilecek dil kodu. Kullanici dil secmemisse Turkce.
-  ///
-  /// Iki yerde kullanilir:
-  /// - `ui_locales` → Auth0 Universal Login **sayfalarinin** dili
-  /// - signup `user_metadata.locale` → Auth0 **e-postalarinin** dili
-  ///   (sablonlar Liquid ile bu alana bakar; bkz. claudedocs/auth0/README.md)
   static final _iosCancelPattern = RegExp(r'org\.openid\.appauth\.general\D*-3\b');
 
   /// Kullanıcı giriş sayfasını kapattı mı? AppAuth bunu `null` sonuç olarak değil hata olarak bildirir:
@@ -183,13 +186,22 @@ class AuthRepository {
         lower.contains('user canceled');
   }
 
+  /// Auth0'a gönderilecek dil kodu: kullanıcının Ayarlar'da seçtiği dil; seçmemişse
+  /// telefonun diline göre. Uygulamanın açılış diliyle aynı kural (M56,
+  /// `core/device_language.dart`), böylece arayüz ile giriş sayfası ayrışmaz.
+  ///
+  /// İki yerde kullanılır:
+  /// - `ui_locales` → Auth0 Universal Login **sayfalarının** dili
+  /// - signup `user_metadata.locale` → Auth0 **e-postalarının** dili
+  ///   (şablonlar Liquid ile bu alana bakar; bkz. claudedocs/auth0/README.md)
   Future<String> _localeCode() async {
+    String? saved;
     try {
-      final saved = await SecureStore.read(_localeKey);
-      return saved == 'en' ? 'en' : 'tr';
+      saved = await SecureStore.read(_localeKey);
     } catch (_) {
-      return 'tr';
+      // Depo okunamadıysa seçim yok sayılır.
     }
+    return effectiveLanguageCode(saved, _deviceLocales());
   }
 
   Future<AuthTokens?> load() async {
