@@ -493,8 +493,7 @@ class _ProkitRecognitionResultsScreenState
         ];
       case UncertainSection.identification:
         return [
-          _IdentificationCard(
-              ident: ident!, l10n: l10n, introKey: references.isNotEmpty ? 'ident_intro_reference' : 'ident_intro'),
+          _IdentificationCard(ident: ident!, l10n: l10n),
           const SizedBox(height: 16),
         ];
       case UncertainSection.candidates:
@@ -1186,10 +1185,7 @@ class _StateMessage extends StatelessWidget {
 class _IdentificationCard extends StatelessWidget {
   final CoinIdentification ident;
   final AppLocalizations l10n;
-
-  /// Kartın giriş cümlesi. Roma tipleri listesinin ardından gelen kartta "eşleşme bulunamadı" denmez.
-  final String introKey;
-  const _IdentificationCard({required this.ident, required this.l10n, this.introKey = 'ident_intro'});
+  const _IdentificationCard({required this.ident, required this.l10n});
 
   @override
   Widget build(BuildContext context) {
@@ -1266,7 +1262,7 @@ class _IdentificationCard extends StatelessWidget {
           if (!isType)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: Text(l10n.translate(introKey), style: t.caption),
+              child: Text(l10n.translate('ident_intro'), style: t.caption),
             ),
           if (named != null)
             block(

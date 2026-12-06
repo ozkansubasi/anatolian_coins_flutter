@@ -123,4 +123,16 @@ void main() {
       expect(values, isNot(contains('No certain match found')));
     }
   });
+
+  // Kullanıcı kararı (6 Ara 2026): dönem kartının girişi Roma tipleri bulunsa da bulunmasa da "Tarama sonucu:".
+  test('dönem kartının girişi her durumda "Tarama sonucu:"', () {
+    for (final entry in {'tr': 'Tarama sonucu:', 'en': 'Scan result:'}.entries) {
+      final strings = jsonDecode(File('assets/l10n/${entry.key}.json').readAsStringSync()) as Map;
+      expect(strings['ident_intro'], entry.value);
+      expect(strings.containsKey('ident_intro_reference'), isFalse);
+      final values = strings.values.join('\n');
+      expect(values, isNot(contains('fotoğraftan şunlar anlaşılıyor')));
+      expect(values, isNot(contains('the photo still tells us')));
+    }
+  });
 }
