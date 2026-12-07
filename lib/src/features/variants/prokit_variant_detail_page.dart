@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' show LatLng;
 import 'package:nb_utils/nb_utils.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:smooth_page_indicator/smooth_page_indicator.dart';
 import '../../models/variant.dart';
@@ -22,6 +21,7 @@ import '../../core/num_text.dart';
 import '../../core/coin_format.dart';
 import '../../core/navigation.dart';
 import '../../core/rate_limit_retry.dart';
+import '../../core/share_origin.dart';
 import '../favorites/favorites_service.dart';
 import '../collections/add_to_collection_sheet.dart';
 import '../offline/offline_service.dart';
@@ -144,7 +144,8 @@ class _ProkitVariantDetailPageState extends ConsumerState<ProkitVariantDetailPag
     );
   }
 
-  void _handleShare() {
+  /// [anchor] dokunulan paylaş düğmesinin bağlamıdır (bkz. `shareOriginOf`).
+  void _handleShare(BuildContext anchor) {
     if (_variant == null) return;
     final l10n = AppLocalizations.of(context);
     final region = RegionData.getRegionName(_variant!.regionCode, l10n);
@@ -153,7 +154,7 @@ class _ProkitVariantDetailPageState extends ConsumerState<ProkitVariantDetailPag
         '${l10n.translate('region_prefix', params: {'region': region})}\n'
         '${l10n.translate('material_prefix', params: {'material': material})}\n'
         '${coinWebUrl(_variant!.articleId, l10n.locale.languageCode)}';
-    Share.share(text, subject: _variant!.title);
+    shareText(anchor, text, subject: _variant!.title);
   }
 
   Future<void> _handleFavoriteToggle() async {
@@ -289,10 +290,13 @@ class _ProkitVariantDetailPageState extends ConsumerState<ProkitVariantDetailPag
                     ),
                   ),
                   4.width,
-                  IconButton(
-                    style: _overlayIconStyle,
-                    icon: const Icon(Icons.share, color: Colors.white),
-                    onPressed: _handleShare,
+                  // Builder: sistem paylaşım penceresi düğmenin kendisine bağlanır (bkz. `shareOriginOf`).
+                  Builder(
+                    builder: (anchor) => IconButton(
+                      style: _overlayIconStyle,
+                      icon: const Icon(Icons.share, color: Colors.white),
+                      onPressed: () => _handleShare(anchor),
+                    ),
                   ),
                   8.width,
                 ],

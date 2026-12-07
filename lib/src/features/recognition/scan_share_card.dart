@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../core/num_colors.dart';
 import '../../core/num_text.dart';
+import '../../core/share_origin.dart';
 import '../../l10n/app_localizations.dart';
 import '../../prokit_ui/numistr_colors.dart';
 import 'scan_share.dart';
@@ -336,8 +337,8 @@ class _ScanShareSheetState extends State<ScanShareSheet> {
     try {
       final bytes = await captureScanShareCard(_cardKey);
       final file = await writeScanShareFile(bytes);
-      final box = _buttonKey.currentContext?.findRenderObject() as RenderBox?;
-      final origin = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+      final anchor = _buttonKey.currentContext;
+      final origin = anchor != null && anchor.mounted ? shareOriginOf(anchor) : null;
       final result = await widget.send(file, scanShareText(widget.content, l10n), widget.content.subject, origin);
       // Kullanıcı paylaşım penceresini kapattıysa önizleme açık kalır (yeniden deneyebilir).
       if (result.status != ShareResultStatus.dismissed && mounted) navigator.pop();

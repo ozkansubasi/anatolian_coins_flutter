@@ -5,9 +5,9 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:nb_utils/nb_utils.dart' hide ContextExtensions;
 import 'package:intl/intl.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../l10n/app_localizations.dart';
 import '../../core/navigation.dart';
+import '../../core/share_origin.dart';
 import '../../core/web_links.dart';
 import '../../models/article.dart';
 import '../../core/num_colors.dart';
@@ -134,10 +134,13 @@ class _ArticleContent extends StatelessWidget {
           backgroundColor: numPrimary,
           foregroundColor: Colors.white,
           actions: [
-            IconButton(
-              icon: const Icon(Icons.share_rounded),
-              tooltip: l10n.translate('share'),
-              onPressed: () => _shareArticle(context),
+            // Builder: sistem paylaşım penceresi düğmenin kendisine bağlanır (bkz. `shareOriginOf`).
+            Builder(
+              builder: (anchor) => IconButton(
+                icon: const Icon(Icons.share_rounded),
+                tooltip: l10n.translate('share'),
+                onPressed: () => _shareArticle(anchor),
+              ),
             ),
           ],
         ),
@@ -345,22 +348,25 @@ class _ArticleContent extends StatelessWidget {
     final c = context.numColors;
     return SizedBox(
       width: double.infinity,
-      child: OutlinedButton.icon(
-        onPressed: () => _shareArticle(context),
-        icon: const Icon(Icons.share_rounded),
-        label: Text(l10n.translate('share')),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: c.accent,
-          side: BorderSide(color: c.accent),
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: radius(12)),
+      child: Builder(
+        builder: (anchor) => OutlinedButton.icon(
+          onPressed: () => _shareArticle(anchor),
+          icon: const Icon(Icons.share_rounded),
+          label: Text(l10n.translate('share')),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: c.accent,
+            side: BorderSide(color: c.accent),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(borderRadius: radius(12)),
+          ),
         ),
       ),
     );
   }
 
-  void _shareArticle(BuildContext context) {
-    final shareText = '${article.title}\n\n${articleWebUrl(article.id, l10n.locale.languageCode)}';
-    Share.share(shareText, subject: article.title);
+  /// [anchor] dokunulan paylaş düğmesinin bağlamıdır (bkz. `shareOriginOf`).
+  void _shareArticle(BuildContext anchor) {
+    final text = '${article.title}\n\n${articleWebUrl(article.id, l10n.locale.languageCode)}';
+    shareText(anchor, text, subject: article.title);
   }
 }
