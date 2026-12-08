@@ -294,6 +294,17 @@ LEJANT_FLAG = "/app/index/lejant.on"
 LEJANT_BAS = "/app/index/hukumdar_bas_ft3.npz"
 LEJANT_MODEL = "/app/models/ocr/en_PP-OCRv5_mobile_rec"
 LEJANT_THREADS = 2
+# Warm-up (2026-12-08): the OCR model (paddleocr import + oneDNN set-up + first inference) used to load inside the first
+# unverified request after a restart. Measured on the live VPS that day: 8.4 s after one restart, 176 s after the next
+# (the request waited, the smoke client's 120 s limit cut it). A background thread now loads the reader and reads one
+# synthetic crop right after start-up; /health and requests that never reach the legend layer do not wait for it.
+# Runs only while LEJANT_FLAG exists. Checked before going live (throwaway container, same image): loading paddleocr in
+# a non-main thread works, and its readings differ from a main-thread load only as much as two main-thread runs do.
+LEJANT_ISIT_KIRPIM = 512        # synthetic crop edge (px): a fallback circle -> the same strip / window shapes as a coin
+LEJANT_ISIT_BEKLE = 300         # a request that needs the reader while the warm-up still runs waits at most this (s):
+                                # requests run one at a time on the event loop, so the OCR predictor has never been
+                                # called from two threads at once; the request waits instead (no longer than the old
+                                # first-use load). After the limit the layer is skipped for that request.
 # Second portrait head (2026-11-26, update 5): trained on the catalog obverse vectors + licensed Wikimedia Commons coin
 # photos with the person in the portrait as label (NumisTR scripts/ai1/hukumdar_commons.py). Optional file: missing ->
 # one head as before. Used two ways:
@@ -492,7 +503,10 @@ class RecognitionService:
             self.hier, self.dynasties, self.notes, self.by_ruler = {}, {}, {}, {}
         self.ayirt, self.ayirt_mtime = None, None   # ADR-012
         self.lejant, self.lejant_hata = None, False  # Lejant + portre: loaded on first use while the flag exists
+        self._lejant_kilit = threading.Lock()       # warm-up thread and a request must not build two readers
+        self._lejant_isit_bitti = threading.Event()  # set when the warm-up has finished (or did nothing)
         self._ayirt_load()
+        threading.Thread(target=self._lejant_isit, name="lejant-isit", daemon=True).start()
 
     def _roma_load(self):
         """Reference set, loaded on the first request that needs it (ROMA_FLAG). None if the files are missing."""
@@ -937,26 +951,53 @@ class RecognitionService:
                 oy[v] = oy.get(v, 0.0) + w
         return sorted(((v, w / tot) for v, w in oy.items()), key=lambda x: -x[1])
 
-    def _lejant_al(self):
-        """-> LejantOkur or None (flag off, module / head missing, or a previous load failed)."""
+    def _lejant_al(self, isit=False):
+        """-> LejantOkur or None (flag off, module / head missing, a previous load failed, or the warm-up did not
+        finish within LEJANT_ISIT_BEKLE). isit=True only from the warm-up thread (it must not wait for itself)."""
         if LejantOkur is None or self.lejant_hata or not os.path.exists(LEJANT_FLAG):
             return None
-        if self.lejant is None:
-            try:
-                if os.path.exists(LEJANT_BAS2):
-                    kapi = LEJANT_KAPI_BAS if os.path.exists(LEJANT_KAPI_BAS) else None
-                    self.lejant = LejantOkur(LEJANT_MODEL, LEJANT_BAS, threads=LEJANT_THREADS, bas2_path=LEJANT_BAS2,
-                                             kapi_path=kapi)
-                else:
-                    self.lejant = LejantOkur(LEJANT_MODEL, LEJANT_BAS, threads=LEJANT_THREADS)
-                logger.info("lejant: head loaded (%d classes, second head %s, gate head %s)"
-                            % (len(self.lejant.siniflar), getattr(self.lejant, 'W2', None) is not None,
-                               getattr(self.lejant, 'Wk', None) is not None))
-            except Exception as e:
-                logger.error("lejant: head load failed, layer off: %s" % e)
-                self.lejant_hata = True
+        if not isit and not self._lejant_isit_bitti.is_set():
+            t0 = time.time()
+            if not self._lejant_isit_bitti.wait(LEJANT_ISIT_BEKLE):
+                logger.warning("lejant: warm-up still running after %d s, layer skipped for this request"
+                               % LEJANT_ISIT_BEKLE)
                 return None
+            logger.info("lejant: request waited %d ms for the warm-up" % ((time.time() - t0) * 1000))
+        if self.lejant is None:
+            with self._lejant_kilit:
+                if self.lejant is None and not self.lejant_hata:
+                    try:
+                        if os.path.exists(LEJANT_BAS2):
+                            kapi = LEJANT_KAPI_BAS if os.path.exists(LEJANT_KAPI_BAS) else None
+                            lo = LejantOkur(LEJANT_MODEL, LEJANT_BAS, threads=LEJANT_THREADS,
+                                            bas2_path=LEJANT_BAS2, kapi_path=kapi)
+                        else:
+                            lo = LejantOkur(LEJANT_MODEL, LEJANT_BAS, threads=LEJANT_THREADS)
+                        logger.info("lejant: head loaded (%d classes, second head %s, gate head %s)"
+                                    % (len(lo.siniflar), getattr(lo, 'W2', None) is not None,
+                                       getattr(lo, 'Wk', None) is not None))
+                        self.lejant = lo                # published only when complete
+                    except Exception as e:
+                        logger.error("lejant: head load failed, layer off: %s" % e)
+                        self.lejant_hata = True
         return self.lejant
+
+    def _lejant_isit(self):
+        """Background, once at start-up: build the reader and read one synthetic crop, so the first real unverified
+        request does not pay for the OCR model load. Any failure only leaves the old behaviour (load on first use)."""
+        try:
+            lo = self._lejant_al(isit=True)
+            if lo is None:
+                return
+            t0 = time.time()
+            crop = np.full((LEJANT_ISIT_KIRPIM, LEJANT_ISIT_KIRPIM, 3), 128, np.uint8)
+            n = len(lo.oku(crop))
+            logger.info("lejant: warm-up %d ms (%d windows read, OCR model %s)"
+                        % ((time.time() - t0) * 1000, n, "ready" if getattr(lo, '_rec', None) is not None else "off"))
+        except Exception as e:
+            logger.warning("lejant: warm-up failed, first request loads it: %s" % e)
+        finally:
+            self._lejant_isit_bitti.set()
 
     def _lejant_ust(self, ident, obv, rev, verified):
         """Unverified result -> ruler from the portrait side's legend + portrait head. When the portrait vote already
