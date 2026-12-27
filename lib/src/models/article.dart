@@ -1,3 +1,5 @@
+import 'story.dart';
+
 /// Yazıya ya da yerleşim sayfasına bağlı YouTube videosu (API 1.30.0 `videos`).
 /// Uygulama videoyu gömmez: kart küçük resmi gösterir, dokununca YouTube açılır.
 class ArticleVideo {
@@ -115,6 +117,12 @@ class Article {
   /// API 1.31.0, yalnız günün hikâyesinde: `today` (o sabah yayımlanan yazı) | `rotation` (günlük dönüşüm).
   final String? reason;
 
+  /// API 1.35.0, yalnız günün hikâyesinde: yazının kart hikâyesi (yoksa null).
+  final Story? story;
+
+  /// API 1.35.0, yalnız günün hikâyesinde: "Tüm hikâyeler" bağlantısı gösterilsin mi?
+  final bool storiesAvailable;
+
   const Article({
     required this.id,
     required this.title,
@@ -127,6 +135,8 @@ class Article {
     this.videos = const [],
     this.coin,
     this.reason,
+    this.story,
+    this.storiesAvailable = false,
   });
 
   factory Article.fromJson(Map<String, dynamic> json) {
@@ -146,6 +156,8 @@ class Article {
           : const [],
       coin: StoryCoin.tryParse(json['coin']),
       reason: json['reason'] is String ? json['reason'] as String : null,
+      story: Story.tryParse(json['story']),
+      storiesAvailable: json['stories_available'] == true,
     );
   }
 

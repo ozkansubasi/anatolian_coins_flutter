@@ -230,9 +230,13 @@ class AppAnalytics {
 
   /// Hikâye bağlantısına dokunuldu (28 Kas 2026): hangi yüzeyin yazıya taşıdığını ölçer.
   /// [source]: `sikke` (Kaynak sekmesi) · `harita` (bilgi ekranı) · `gunun_hikayesi` (ana sayfa) ·
-  /// `hikaye_sikkesi` (günün hikâyesi kartındaki sikke). Yazının açılışı ayrıca `select_content` olarak düşer.
+  /// `hikaye_sikkesi` (günün hikâyesi kartındaki sikke) · `tum_hikayeler` (liste) · `hikaye_karti` ve
+  /// `hikaye_karti_sikke` (son karttan yazıya / sikkeye geçiş, M62). Yazının açılışı ayrıca `select_content` olarak düşer.
   Future<void> storyOpen({required int id, required String source}) =>
       _log('story_open', {'kaynak': source, 'item_id': '$id'});
+
+  /// Hikâye kartlarında son karta ulaşıldı (M62); açılış başına bir kez.
+  Future<void> storyComplete(int articleId) => _log('story_complete', {'item_id': '$articleId'});
 
   /// Asistana soru soruldu; sorunun metni GİTMEZ.
   Future<void> assistantQuestion(String lang) => _log('assistant_question', {'lang': lang});

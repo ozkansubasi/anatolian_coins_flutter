@@ -12,6 +12,8 @@ enum NavTab { home, browse, scan, favorites, menu }
 /// ile bulunulan sekmenin ÜSTÜNE açılır; seçimi bulunulan dal belirleseydi
 /// Menü'den açılan Bölgeler'de "Favoriler" seçili görünürdü (cihazda görüldü).
 const _homeOf = <String, NavTab>{
+  '/story': NavTab.home,
+  '/stories': NavTab.home,
   '/browse': NavTab.browse,
   '/recognition': NavTab.scan,
   '/favorites': NavTab.favorites,

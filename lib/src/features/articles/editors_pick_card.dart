@@ -2,7 +2,12 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../prokit_ui/widgets/num_bottom_nav.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import '../../core/num_colors.dart';
+import '../../core/num_text.dart';
+import '../../models/story.dart';
+import '../stories/story_coin_image.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/article.dart';
 import 'articles_api.dart';
@@ -29,10 +34,63 @@ class EditorsPickCard extends ConsumerWidget {
         error: error.toString(),
         onRetry: () => ref.invalidate(featuredArticleProvider),
       ),
-      data: (article) => _ArticleCard(
-        article: article,
-        l10n: l10n,
-        theme: theme,
+      data: (article) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (article.story case final story?)
+            _StoryCard(story: story)
+          else
+            _ArticleCard(article: article, l10n: l10n, theme: theme),
+          if (article.storiesAvailable)
+            Align(
+              child: TextButton(
+                onPressed: () => context.go('/stories'),
+                style: TextButton.styleFrom(foregroundColor: context.numColors.accent),
+                child: Text(l10n.translate('all_stories')),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// O günün yazısının kart hikâyesi varsa (API 1.35.0): sikke, soru, yer; dokununca kartlar açılır.
+class _StoryCard extends StatelessWidget {
+  final Story story;
+
+  const _StoryCard({required this.story});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.numText;
+    final cards = AppLocalizations.of(context).translate('story_card_count', params: {'n': '${story.pageCount}'});
+    return Material(
+      elevation: 1,
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        key: const ValueKey('story-card'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          AppAnalytics.instance.storyOpen(id: story.articleId, source: 'gunun_hikayesi');
+          context.go('/story/${story.id}');
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (story.coin != null) ...[
+                Center(child: StoryCoinImage(image: story.coin!.images.first, size: 150)),
+                const SizedBox(height: 16),
+              ],
+              Text(story.question, style: t.pageTitle),
+              const SizedBox(height: 6),
+              Text([if (story.modernPlace.isNotEmpty) story.modernPlace, cards].join(' · '), style: t.caption),
+            ],
+          ),
+        ),
       ),
     );
   }

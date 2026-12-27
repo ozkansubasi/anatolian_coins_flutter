@@ -1172,5 +1172,13 @@
   "daily_story": "Günün Hikâyesi",
   "coin_stories": "Bu Sikkenin Hikâyeleri",
   "place_stories": "Bu kentin hikâyeleri",
-  "story_coin": "Hikâyenin sikkesi"
+  "story_coin": "Hikâyenin sikkesi",
+  "all_stories": "Tüm hikâyeler",
+  "story_card_count": "{n} kart",
+  "story_progress": "Kart {n} / {total}",
+  "story_hint": "İlerlemek için dokunun ya da kaydırın",
+  "story_read_article": "Yazının tamamını oku",
+  "story_view_coin": "Sikkeyi incele",
+  "story_load_error": "Hikâyeler yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin.",
+  "story_not_found": "Bu hikâye şu anda gösterilemiyor."
 }

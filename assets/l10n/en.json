@@ -1172,5 +1172,13 @@
   "daily_story": "Story of the Day",
   "coin_stories": "Stories About This Coin",
   "place_stories": "Stories about this city",
-  "story_coin": "The coin in this story"
+  "story_coin": "The coin in this story",
+  "all_stories": "All stories",
+  "story_card_count": "{n} cards",
+  "story_progress": "Card {n} of {total}",
+  "story_hint": "Tap or swipe to continue",
+  "story_read_article": "Read the full article",
+  "story_view_coin": "View the coin",
+  "story_load_error": "The stories could not be loaded. Check your connection and try again.",
+  "story_not_found": "This story is not available right now."
 }

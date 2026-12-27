@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/app_log.dart';
 import 'core/analytics/app_analytics.dart';
 import 'core/analytics/consent_prompt.dart';
+import 'features/stories/stories_list_screen.dart';
+import 'features/stories/story_cards_screen.dart';
 import 'features/home/prokit_home_screen.dart';
 import 'features/variants/prokit_variant_list_page.dart';
 import 'features/variants/prokit_variant_detail_page.dart';
@@ -68,6 +70,9 @@ RouteMatchList topRouteMatches(RouteMatchList list) {
 /// (2026-09-26 cihaz incelemesi).
 final appRouterProvider = Provider<GoRouter>((ref) => appRouter());
 
+Widget _storyCards(BuildContext context, GoRouterState state) =>
+    StoryCardsScreen(storyId: int.tryParse(state.pathParameters['id'] ?? '') ?? 0);
+
 GoRouter appRouter() {
   // ❌ REMOVED: GoRouter refresh on auth changes causes navigation loops
   // Each page handles its own auth state with ref.watch()
@@ -84,6 +89,16 @@ GoRouter appRouter() {
             GoRoute(
               path: '/',
               builder: (context, state) => const ProkitHomeScreen(),
+              // Hikâye kartları (M62): Ana Sayfa'nın altında. `go` ile açılır; adres böylece yığında kalır ve
+              // yazıdan geri dönülünce hikâyeye gelinir (`push` edilen sayfa `from` adresine yansımıyor).
+              routes: [
+                GoRoute(path: 'story/:id', builder: _storyCards),
+                GoRoute(
+                  path: 'stories',
+                  builder: (context, state) => const StoriesListScreen(),
+                  routes: [GoRoute(path: ':id', builder: _storyCards)],
+                ),
+              ],
             ),
           ]),
 
