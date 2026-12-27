@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -26,26 +27,34 @@ class StoryCardsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final story = ref.watch(storyProvider(storyId));
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: story.when(
-          skipLoadingOnReload: true,
-          loading: () => const _Notice(child: CircularProgressIndicator()),
-          error: (_, __) => _Notice(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(l10n.translate('story_load_error'), textAlign: TextAlign.center, style: context.numText.body),
-              TextButton(
-                onPressed: () => ref.invalidate(storiesProvider),
-                child: Text(l10n.translate('retry')),
-              ),
-            ]),
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // Başlık çubuğu yok: saat / pil simgeleri önceki ekrandan kalan renkle zeminde kayboluyordu (simülatör, 27 Ara).
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+      ),
+      child: Scaffold(
+        body: SafeArea(
+          bottom: false,
+          child: story.when(
+            skipLoadingOnReload: true,
+            loading: () => const _Notice(child: CircularProgressIndicator()),
+            error: (_, __) => _Notice(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(l10n.translate('story_load_error'), textAlign: TextAlign.center, style: context.numText.body),
+                TextButton(
+                  onPressed: () => ref.invalidate(storiesProvider),
+                  child: Text(l10n.translate('retry')),
+                ),
+              ]),
+            ),
+            data: (s) => s == null
+                ? _Notice(
+                    child: Text(l10n.translate('story_not_found'),
+                        textAlign: TextAlign.center, style: context.numText.body))
+                : StoryCards(key: ValueKey(s.id), story: s),
           ),
-          data: (s) => s == null
-              ? _Notice(
-                  child: Text(l10n.translate('story_not_found'),
-                      textAlign: TextAlign.center, style: context.numText.body))
-              : StoryCards(key: ValueKey(s.id), story: s),
         ),
       ),
     );
@@ -210,7 +219,8 @@ class _QuestionCard extends StatelessWidget {
       Text(story.question, textAlign: TextAlign.center, style: t.display),
       if (story.modernPlace.isNotEmpty) ...[
         const SizedBox(height: 12),
-        Text(story.modernPlace, textAlign: TextAlign.center, style: t.body.copyWith(color: context.numColors.textMuted)),
+        Text(story.modernPlace,
+            textAlign: TextAlign.center, style: t.body.copyWith(color: context.numColors.textMuted)),
       ],
       const SizedBox(height: 28),
       Text(AppLocalizations.of(context).translate('story_hint'), textAlign: TextAlign.center, style: t.caption),
@@ -250,6 +260,7 @@ class _LastCard extends StatelessWidget {
     final coin = story.coin;
     final credits = coin == null ? '' : _credits(l10n);
     const buttonSize = Size.fromHeight(48);
+    final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
     return _CardBody(align: CrossAxisAlignment.stretch, children: [
       if (coin != null) ...[
         Wrap(
@@ -269,7 +280,11 @@ class _LastCard extends StatelessWidget {
       const SizedBox(height: 32),
       FilledButton(
         style: FilledButton.styleFrom(
-            backgroundColor: numPrimary, foregroundColor: Colors.white, minimumSize: buttonSize),
+            backgroundColor: numPrimary,
+            foregroundColor: Colors.white,
+            minimumSize: buttonSize,
+            shape: buttonShape,
+            textStyle: t.section),
         onPressed: () {
           AppAnalytics.instance.storyOpen(id: story.articleId, source: 'hikaye_karti');
           context.openRoute('/article/${story.articleId}');
@@ -280,7 +295,11 @@ class _LastCard extends StatelessWidget {
         const SizedBox(height: 12),
         OutlinedButton(
           style: OutlinedButton.styleFrom(
-              foregroundColor: c.accent, side: BorderSide(color: c.accent), minimumSize: buttonSize),
+              foregroundColor: c.accent,
+              side: BorderSide(color: c.accent),
+              minimumSize: buttonSize,
+              shape: buttonShape,
+              textStyle: t.section),
           onPressed: () {
             AppAnalytics.instance.storyOpen(id: coin.id, source: 'hikaye_karti_sikke');
             context.push('/variant/${coin.id}');
