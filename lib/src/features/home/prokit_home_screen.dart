@@ -11,7 +11,11 @@ import '../../prokit_ui/prokit_ui.dart';
 import '../../prokit_ui/widgets/num_bottom_nav.dart';
 import '../favorites/favorites_service.dart';
 import '../articles/editors_pick_card.dart';
+import 'widgets/ancient_map_card.dart';
 import 'widgets/home_banner.dart';
+import '../map/ancient_map_widget.dart';
+import '../../core/subscription_provider.dart';
+import '../../core/analytics/app_analytics.dart';
 import '../../widgets/brand_title.dart';
 
 /// Profil ikonundaki bildirim noktasi.
@@ -52,6 +56,17 @@ class _ProkitHomeScreenState extends ConsumerState<ProkitHomeScreen> {
       // 2026-09-20: dashboard kendi alt menu kopyasini tasiyordu (7 oge,
       // paylasilan widget'ta 6 vardi ve _NavItem iki dosyada kopyalanmisti).
       // Tek kaynak: NumBottomNav, kabukta (NumShellScaffold) çizilir.
+    );
+  }
+
+  /// Haritayı Anadolu geneliyle açar; sikke sayfasındaki gibi kök navigatörde (alt çubuğun üstünde).
+  /// Bu yol GoRouter'dan geçmediği için ekran adı elle bildirilir.
+  void _openAncientMap() {
+    AppAnalytics.instance.screenView('/ancient-map');
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute(
+        builder: (_) => FullScreenAncientMapPage(isPro: ref.read(subscriptionProvider).isPro),
+      ),
     );
   }
 
@@ -109,6 +124,9 @@ class _ProkitHomeScreenState extends ConsumerState<ProkitHomeScreen> {
         children: [
           // Hero Banner Carousel — tam genişlik, başlık çubuğunun hemen altında
           _buildBannerCarousel(context, l10n),
+
+          // Antik Harita girişi (27 Ara 2026): harita yalnız sikke sayfasından açılabiliyordu
+          AncientMapCard(onTap: _openAncientMap),
 
           // Region Categories (Horizontal)
           _buildRegionCategories(context, l10n),

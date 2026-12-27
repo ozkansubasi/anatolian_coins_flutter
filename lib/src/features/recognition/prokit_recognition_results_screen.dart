@@ -10,6 +10,7 @@ import '../../core/coin_format.dart';
 import '../../core/navigation.dart';
 import '../../core/num_colors.dart';
 import '../../core/num_text.dart';
+import '../../core/review_prompt.dart';
 import 'coin_flip_loader.dart';
 import 'modern_coin_text.dart';
 import 'recognition_service.dart';
@@ -130,6 +131,13 @@ class NoCatalogMatchBand extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Sikke sayfasını açar; kullanıcı kapatıp sonuçlara dönünce puan penceresi istenebilir (bkz. [ReviewPrompt]).
+Future<void> _openMatch(BuildContext context, int articleId) async {
+  final review = ProviderScope.containerOf(context, listen: false).read(reviewPromptProvider);
+  await context.push('/variant/$articleId');
+  await review.scanCoinClosed();
 }
 
 class ScanProgressMessage extends StatefulWidget {
@@ -945,7 +953,7 @@ class _TopMatchCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => context.push('/variant/${match.articleId}'),
+        onTap: () => _openMatch(context, match.articleId),
         child: Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -1030,7 +1038,7 @@ class _CandidateRow extends StatelessWidget {
     final t = context.numText;
     final meta = matchMetaLine(match, l10n);
     return InkWell(
-      onTap: () => context.push('/variant/${match.articleId}'),
+      onTap: () => _openMatch(context, match.articleId),
       child: Container(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
         decoration: BoxDecoration(

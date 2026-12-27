@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_html/flutter_html.dart';
@@ -12,6 +14,7 @@ import '../../core/web_links.dart';
 import '../../models/article.dart';
 import '../../core/num_colors.dart';
 import '../../core/num_text.dart';
+import '../../core/review_prompt.dart';
 import '../../prokit_ui/numistr_colors.dart';
 import 'articles_api.dart';
 import 'article_related.dart';
@@ -49,9 +52,12 @@ class ProkitArticleDetailScreen extends ConsumerWidget {
             return _buildErrorView(context, l10n, l10n.translate('error_loading_article'));
           }
 
-          return _ArticleContent(
-            article: snapshot.data!,
-            l10n: l10n,
+          return _ReadTracker(
+            articleId: articleId,
+            child: _ArticleContent(
+              article: snapshot.data!,
+              l10n: l10n,
+            ),
           );
         },
       ),
@@ -89,6 +95,37 @@ class ProkitArticleDetailScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Yazı kapanınca ne kadar açık kaldığını [ReviewPrompt]'a bildirir.
+class _ReadTracker extends ConsumerStatefulWidget {
+  final int articleId;
+  final Widget child;
+
+  const _ReadTracker({required this.articleId, required this.child});
+
+  @override
+  ConsumerState<_ReadTracker> createState() => _ReadTrackerState();
+}
+
+class _ReadTrackerState extends ConsumerState<_ReadTracker> {
+  final _open = Stopwatch()..start();
+  late final ReviewPrompt _review = ref.read(reviewPromptProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    _review; // dispose içinde ref okunamaz
+  }
+
+  @override
+  void dispose() {
+    unawaited(_review.articleClosed(widget.articleId, _open.elapsed));
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Article Content Widget

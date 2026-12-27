@@ -403,6 +403,7 @@
   "coin_name": "Coin Name",
   "mint_coordinates": "Mint Coordinates",
   "ancient_map": "Ancient Map",
+  "ancient_map_home_desc": "Tap a city to read its story",
   "show_on_modern_map": "Show on modern map",
   "legend": "Legend",
   "show_regions": "Show regions",
