@@ -141,6 +141,20 @@ class AncientMapCity {
   LatLng get position => LatLng(lat, lng);
 }
 
+/// Haritanın kaldığı yer: yazıdan dönünce aynı görünümle açmak için (bkz. `openAncientMap`).
+class AncientMapView {
+  final LatLng center;
+  final double zoom;
+
+  /// Kartı açık olan kentin adı; yoksa null.
+  final String? cityName;
+
+  const AncientMapView({required this.center, required this.zoom, this.cityName});
+}
+
+/// Haritadan yazı açma isteği: yazı kimliği ve haritanın o anki görünümü.
+typedef MapArticleOpener = void Function(int articleId, AncientMapView view);
+
 /// Tam ekrandaki "konuma git" gibi dış komutlar için (eski flutter_map `MapController` yerine).
 class AncientMapController {
   _AncientMapWidgetState? _state;
@@ -171,6 +185,12 @@ class AncientMapWidget extends ConsumerStatefulWidget {
   /// ücretsizde PRO rozetiyle görünür ve abonelik penceresi açar (2026-09-27).
   final bool isPro;
 
+  /// Verilirse harita bu görünümle açılır ([focusPoint] yerine).
+  final AncientMapView? initialView;
+
+  /// Verilirse yazıyı çağıran açar; verilmezse harita kapanır ve yazı alttaki sayfanın üstüne gelir.
+  final MapArticleOpener? onOpenArticle;
+
   const AncientMapWidget({
     super.key,
     this.focusPoint,
@@ -178,6 +198,8 @@ class AncientMapWidget extends ConsumerStatefulWidget {
     this.isFullScreen = false,
     this.controller,
     this.isPro = false,
+    this.initialView,
+    this.onOpenArticle,
   });
 
   @override
@@ -230,6 +252,7 @@ class _AncientMapWidgetState extends ConsumerState<AncientMapWidget> {
   String? _error;
   GoogleMapController? _map;
   double _zoom = 8;
+  late LatLng _center;
 
   // Görüntüleme seçenekleri
   bool _showRegionLabels = true;
@@ -261,7 +284,8 @@ class _AncientMapWidgetState extends ConsumerState<AncientMapWidget> {
   void initState() {
     super.initState();
     widget.controller?._state = this;
-    _zoom = widget.focusPoint != null ? 8.0 : 6.0;
+    _zoom = widget.initialView?.zoom ?? (widget.focusPoint != null ? 8.0 : 6.0);
+    _center = widget.initialView?.center ?? widget.focusPoint ?? _anatolia;
     final mint = widget.highlightMint?.trim();
     if (widget.isFullScreen && widget.focusPoint != null && mint != null && mint.isNotEmpty) {
       _selected = _Selection(title: CoinFormat.titleCase(mint), isHighlight: true, position: widget.focusPoint);
@@ -305,6 +329,9 @@ class _AncientMapWidgetState extends ConsumerState<AncientMapWidget> {
         _loading = false;
       });
       _buildIcons();
+      final cityName = widget.initialView?.cityName;
+      final city = cityName == null ? null : cities.where((c) => c.name == cityName).firstOrNull;
+      if (city != null) _selectCity(city);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -565,17 +592,13 @@ class _AncientMapWidgetState extends ConsumerState<AncientMapWidget> {
       );
     }
 
-    // Başlangıç konumu
-    final initialCenter = widget.focusPoint ?? _anatolia;
-    final initialZoom = widget.focusPoint != null ? 8.0 : 6.0;
-
     return Stack(
       children: [
         // Harita: sitedeki antik harita stili (etiketsiz, aynı renkler). Android'de JSON stil
         // (bulut stili dahil) yalnız normal türde uygulanır; arazi türünde stil tümüyle
         // yok sayılıyor, güncel adlar görünüyordu (2026-09-27 cihaz + Cloud önizleme).
         GoogleMap(
-          initialCameraPosition: CameraPosition(target: initialCenter, zoom: initialZoom),
+          initialCameraPosition: CameraPosition(target: _center, zoom: _zoom),
           style: _style,
           mapType: MapType.normal,
           liteModeEnabled: !widget.isFullScreen,
@@ -590,7 +613,10 @@ class _AncientMapWidgetState extends ConsumerState<AncientMapWidget> {
           minMaxZoomPreference: const MinMaxZoomPreference(4, 12),
           markers: _markers(),
           onMapCreated: _onMapCreated,
-          onCameraMove: (position) => _zoom = position.zoom,
+          onCameraMove: (position) {
+            _zoom = position.zoom;
+            _center = position.target;
+          },
           onCameraIdle: _onCameraIdle,
           onTap: (_) {
             if (_selected != null) setState(() => _selected = null);
@@ -894,6 +920,11 @@ class _AncientMapWidgetState extends ConsumerState<AncientMapWidget> {
   /// Makale uygulama içinde açılır. Tam ekran harita yatay ve kök navigatörde: önce kapanır,
   /// makale sikke detayının üstüne gelir (geri → sikke).
   void _openArticle(int articleId) {
+    final open = widget.onOpenArticle;
+    if (open != null) {
+      open(articleId, AncientMapView(center: _center, zoom: _zoom, cityName: _selected?.title));
+      return;
+    }
     final router = GoRouter.of(context);
     Navigator.of(context, rootNavigator: true).maybePop();
     router.push('/article/$articleId');
@@ -970,12 +1001,16 @@ class FullScreenAncientMapPage extends StatefulWidget {
   final String? coordinates;
   final String? mintName;
   final bool isPro;
+  final AncientMapView? initialView;
+  final MapArticleOpener? onOpenArticle;
 
   const FullScreenAncientMapPage({
     super.key,
     this.coordinates,
     this.mintName,
     this.isPro = false,
+    this.initialView,
+    this.onOpenArticle,
   });
 
   @override
@@ -1049,6 +1084,8 @@ class _FullScreenAncientMapPageState extends State<FullScreenAncientMapPage> {
             highlightMint: widget.mintName,
             isFullScreen: true,
             isPro: widget.isPro,
+            initialView: widget.initialView,
+            onOpenArticle: widget.onOpenArticle,
           ),
           SafeArea(
             child: Padding(
